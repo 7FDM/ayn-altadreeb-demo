@@ -3,6 +3,13 @@ const STATE = { day: today(), week: today(), range: {} };
 let drawing = 0, pending = false;
 const rights = () => h('footer', { class: 'rights' }, 'جميع الحقوق محفوظة / إنشاء سالم عبدالوهاب الفدامه');
 
+/* ---------- التثبيت كبرنامج على الجهاز. يظهر الزر فقط حين يسمح المتصفح بالتثبيت ---------- */
+let installer = null;
+const showInstall = () => document.querySelectorAll('.install').forEach(b => { b.hidden = !installer; });
+const installBtn = cls => h('button', { type: 'button', class: 'install ' + cls, hidden: !installer, onclick: async () => { const p = installer; if (!p) return; installer = null; showInstall(); $('#usermenu')?.hidePopover(); await p.prompt(); } }, icon('down'), h('span', {}, 'تثبيت على الجهاز'));
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; showInstall(); });
+addEventListener('appinstalled', () => { installer = null; showInstall(); toast('ثُبّتت المنصة، وتجدها في قائمة ابدأ أو الشاشة الرئيسية'); });
+
 /* ---------- الدخول ---------- */
 function applyBrand(b) {
   App.brand = b;
@@ -44,7 +51,7 @@ function gate(mode) {
     mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: true }),
     mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
-    err, btn(T[2], null, { type: 'submit', cls: 'main' }),
+    err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'),
     App.demo && mode === 'login' && h('div', { class: 'who' }, 'نسخة تجريبية ببيانات مختلقة. كلمة المرور لكل الحسابات: ', h('b', { dir: 'ltr' }, 'Tajriba-2026'), h('br'),
       'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب'));
   $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
@@ -84,7 +91,7 @@ function shell() {
   const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
-    h('h3', {}, 'الحساب'), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
+    h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
   $('#app').replaceChildren(h('div', { class: 'shell' + (nav.children.length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
@@ -198,6 +205,7 @@ function helpPage() {
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),
     can.lead && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
-    S('حسابك', 'هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة.'))];
+    S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
+    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة.'))];
 }
 boot();
