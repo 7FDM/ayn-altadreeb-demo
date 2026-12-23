@@ -1,0 +1,111 @@
+'use strict';
+/* أدوات الواجهة. كل النصوص تُدرج كنص صِرف (لا innerHTML) فلا يمكن حقن شيفرة عبر البيانات. */
+const $ = (s, r = document) => r.querySelector(s);
+
+function h(tag, props, ...kids) {
+  const svg = ['svg', 'path', 'circle'].includes(tag);
+  const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v != null && k.startsWith('aria-')) { el.setAttribute(k, String(v)); continue; }
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(3).filter(k => k != null && k !== false && k !== '').map(k => k instanceof Node ? k : String(k)));
+  return el;
+}
+
+const ICONS = {
+  day: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4',
+  week: 'M4 20V4M4 20h16M8 20v-6M12 20V9M16 20v-9M20 20V6',
+  alert: 'M12 4 2.500 20h19zM12 10v5M12 17.500v.5',
+  bugle: 'M3 12h9c4 0 5-4 9-6v12c-4-2-5-6-9-6M5 12v3a3 3 0 0 0 6 0v-3M3 10v4',
+  lecture: 'M3 5h18v11H3zM12 16v4M8 20h8M7 9h7M7 12h4',
+  meal: 'M3 17h18M5 17a7 7 0 0 1 14 0M12 10V8M3 20h18',
+  run: 'M14 5a1.500 1.500 0 1 0 .1 0M5 11l4-3 4 2-3 5 4 2v5M10 15l-2 3H4M13 10l2 3h4',
+  rest: 'M20 14A8 8 0 1 1 10 4a6.500 6.500 0 0 0 10 10zM15 4h4l-4 4h4',
+  open: 'M3 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 21c2-2 4-2 6 0s4 2 6 0 4-2 6 0M8 13l5-5-3-3M16 9a2 2 0 1 0 .1 0',
+  medical: 'M4 4h16v16H4zM12 8v8M8 12h8',
+  idea: 'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 4H9c0-2 0-3-1-4z',
+  people: 'M9 11a3.500 3.500 0 1 0-.1 0M2 20c0-4 3-6 7-6s7 2 7 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.500.7 4 2.500 4 5.500',
+  clock: 'M12 3a9 9 0 1 0 .1 0M12 7v5l3 3',
+  key: 'M8 16a4 4 0 1 1 3.500-6H21v4h-3v2h-3v-2h-3.500A4 4 0 0 1 8 16zM8 12h.1',
+  log: 'M6 3h9l4 4v14H6zM9 9h6M9 13h7M9 17h7',
+  chart: 'M12 3v9l7 5M12 3a9 9 0 1 0 .1 0',
+  plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', print: 'M7 9V4h10v5M5 9h14v8h-3v3H8v-3H5zM8 15h8',
+  next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+  out: 'M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4', menu: 'M4 6h16M4 12h16M4 18h16', check: 'M5 12l5 5 9-10', clip: 'M18 9l-7.500 7.500a2.500 2.500 0 0 1-3.500-3.500L15 5a4 4 0 0 1 5.500 5.500L12 19',
+  gear: 'M12 9a3 3 0 1 0 .1 0M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100', search: 'M11 4a7 7 0 1 0 .1 0M16 16l5 5', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
+  user: 'M12 4a4 4 0 1 0 .1 0M4 21c0-4 3.500-7 8-7s8 3 8 7', swap: 'M4 8h15l-4-4M20 16H5l4 4', back: 'M4 12h13a4 4 0 0 1 0 8h-3M4 12l5-5M4 12l5 5', up: 'M6 15l6-6 6 6', dn: 'M6 9l6 6 6-6', grip: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
+  repeat: 'M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3', upload: 'M12 16V5M7 10l5-5 5 5M5 20h14', table: 'M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14', bars: 'M20 4v16M20 7H6M20 12h-9M20 17H9', line: 'M3 17l5-6 4 3 8-9', heat: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  steps: 'M20 19h-4v-4h-4v-4H8V7H4', open_page: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  help: 'M12 3a9 9 0 1 0 .1 0M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 16.500v.3',
+};
+const icon = (n, cls = '') => h('svg', { viewBox: '0 0 24 24', class: 'ic ' + cls, 'aria-hidden': 'true' }, h('path', { d: ICONS[n] }));
+const btn = (label, onclick, o = {}) => h('button', { type: o.type || 'button', class: 'btn ' + (o.cls || ''), onclick, title: o.title, 'aria-label': o.title, disabled: o.disabled },
+  o.icon && icon(o.icon), label && h('span', {}, label));
+
+/* ---------- تواريخ ---------- */
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const asDate = s => new Date(s + 'T12:00:00');
+const today = () => iso(new Date());
+const addDays = (s, n) => { const d = asDate(s); d.setDate(d.getDate() + n); return iso(d); };
+const fmt = (s, o) => new Intl.DateTimeFormat('ar-KW-u-nu-latn-ca-gregory', o).format(asDate(s));
+const longDate = s => fmt(s, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const shortDate = s => fmt(s, { day: 'numeric', month: 'short' });
+const dayName = s => fmt(s, { weekday: 'long' });
+const stamp = s => `${shortDate(s.slice(0, 10))}، ${s.slice(11, 16)}`;
+const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
+/* عدّ عربي سليم: [مفرد، مثنى، جمع، تمييز] */
+const count = (n, [one, two, few, many]) => n === 0 ? `لا ${many}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
+const W = { brk: ['استراحة واحدة', 'استراحتان', 'استراحات', 'استراحة'], day: ['يوم واحد', 'يومان', 'أيام', 'يوم'], min: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
+  stu: ['طالب واحد', 'طالبان', 'طلاب', 'طالب'], shift: ['نوبة واحدة', 'نوبتان', 'نوبات', 'نوبة'], al: ['تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهًا'] };
+
+/* ---------- الاتصال بالخادم ---------- */
+const App = { user: null, schema: null, version: null };
+async function api(method, path, body, headers = {}) {
+  const raw = body instanceof Blob;
+  let r;
+  try {
+    r = await Demo.call('/api/' + path, { method, credentials: 'same-origin', cache: 'no-store',
+      headers: { ...(method === 'GET' ? {} : { 'X-Requested-With': 'ayn', 'X-CSRF': App.user?.csrf || '' }), ...(body && !raw ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      body: raw ? body : body && JSON.stringify(body) });
+  } catch { throw Object.assign(new Error('تعذر تشغيل النسخة التجريبية. حدّث الصفحة'), { status: 0 }); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(out.error || 'تعذر تنفيذ الطلب'), { status: r.status });
+  return out;
+}
+function toast(msg, bad) {
+  const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, icon(bad ? 'alert' : 'check'), msg);
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), bad ? 7000 : 3500);
+}
+/* يشغّل إجراءً مع تعطيل الزر وإظهار الخطأ */
+async function act(e, fn) {
+  const b = e?.submitter || e?.currentTarget;
+  if (b && 'disabled' in b) b.disabled = true;
+  try { return await fn(); } catch (x) { toast(x.message, true); if (x.status === 401) boot(); } finally { if (b && 'disabled' in b) b.disabled = false; }
+}
+
+/* ---------- نافذة ---------- */
+function dialog(title, body, o = {}) {
+  const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title, onclose: () => { d.remove(); o.onclose?.(); } },
+    h('header', {}, h('h2', {}, title), btn('', () => tryClose(), { icon: 'close', cls: 'ghost', title: 'إغلاق' })), body);
+  let dirty = false;
+  const tryClose = () => { if (!dirty || confirm('لم تحفظ التغييرات. هل تريد الإغلاق؟')) d.close(); };
+  d.addEventListener('input', () => { dirty = true; });
+  d.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+function ask(title, label, verb, required, fn) {
+  const t = h('textarea', { rows: 3, required, maxlength: 500 });
+  const d = dialog(title, h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await fn(t.value); d.close(); }); } },
+    h('label', { class: 'field' }, h('span', {}, label), t), h('footer', {}, btn(verb, null, { type: 'submit', cls: 'main' }))));
+}
+

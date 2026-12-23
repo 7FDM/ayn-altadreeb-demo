@@ -1,0 +1,203 @@
+'use strict';
+const STATE = { day: today(), week: today(), range: {} };
+let drawing = 0, pending = false;
+const rights = () => h('footer', { class: 'rights' }, 'جميع الحقوق محفوظة / إنشاء سالم عبدالوهاب الفدامه');
+
+/* ---------- الدخول ---------- */
+function applyBrand(b) {
+  App.brand = b;
+  document.documentElement.style.setProperty('--petrol', b.primary);
+  document.documentElement.style.setProperty('--brass', b.accent);
+}
+async function boot() {
+  document.querySelectorAll('dialog').forEach(d => d.remove());
+  let s;
+  try { s = await api('GET', 'state'); } catch (e) { $('#app').replaceChildren(h('main', {}, h('h1', {}, 'المنصة لا تعمل الآن'), h('p', {}, e.message), btn('إعادة المحاولة', boot, { cls: 'main' })), rights()); return; }
+  App.user = s.user; App.demo = s.demo; applyBrand(s.brand);
+  if (s.setup) return gate('setup');
+  if (!s.user) return gate('login');
+  if (s.user.must_change) return gate('change');
+  App.schema = await api('GET', 'schema');
+  App.version = (await api('GET', 'version')).v;
+  shell();
+  route();
+}
+function gate(mode) {
+  const B = App.brand;
+  const err = h('p', { class: 'err', role: 'alert' });
+  const T = { setup: ['إنشاء حساب المدير', 'هذا أول تشغيل. الحساب الذي تنشئه الآن يدير المستخدمين والصلاحيات.', 'إنشاء الحساب'],
+    login: ['تسجيل الدخول', 'الحسابات يصدرها مدير النظام.', 'دخول'], change: ['تغيير كلمة المرور', 'اختر كلمة مرور لا يعرفها غيرك قبل المتابعة.', 'حفظ ومتابعة'] }[mode];
+  const np = o => input(mode === 'setup' ? 'كلمة المرور' : 'كلمة المرور الجديدة', 'new', 'password', { autocomplete: 'new-password', minlength: 10, help: '10 أحرف على الأقل، فيها حروف وأرقام', ...o });
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    const v = Object.fromEntries(new FormData(form)), b = e.submitter;
+    if (v.again !== undefined && v.again !== v.new) { err.textContent = 'كلمتا المرور غير متطابقتين'; return; }
+    if (b) b.disabled = true;
+    try {
+      if (mode === 'setup') await api('POST', 'setup', { username: v.username, name: v.name, password: v.new });
+      else if (mode === 'login') await api('POST', 'login', { username: v.username, password: v.password });
+      else await api('POST', 'password', { old: v.password, new: v.new });
+      await boot();
+    } catch (x) { err.textContent = x.message; } finally { if (b) b.disabled = false; }
+  } }, h('h2', {}, T[0]), h('p', {}, T[1]),
+    mode === 'setup' && input('الاسم والرتبة', 'name'),
+    mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: true }),
+    mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
+    mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
+    err, btn(T[2], null, { type: 'submit', cls: 'main' }),
+    App.demo && mode === 'login' && h('div', { class: 'who' }, 'نسخة تجريبية ببيانات مختلقة. كلمة المرور لكل الحسابات: ', h('b', { dir: 'ltr' }, 'Tajriba-2026'), h('br'),
+      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب'));
+  $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
+    h('p', {}, B.tagline)), form, rights()));
+  document.title = B.name;
+}
+function changePw() {
+  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const v = Object.fromEntries(new FormData(f)); await api('POST', 'password', v); d.close(); toast('تغيرت كلمة المرور'); }); } },
+    input('كلمة المرور الحالية', 'old', 'password', { autocomplete: 'current-password' }), h('br'), input('كلمة المرور الجديدة', 'new', 'password', { minlength: 10, autocomplete: 'new-password', help: '10 أحرف على الأقل، فيها حروف وأرقام' }),
+    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+  const d = dialog('تغيير كلمة المرور', f);
+}
+
+/* ---------- الأبواب الأربعة ---------- */
+const DOORS = [
+  ['today', 'اليوم', 'day', ['home', 'day', 's/shifts', 's/lectures', 's/meals', 's/sports', 's/rest', 's/open']],
+  ['reports', 'التقارير', 'week', ['week', 'breakstats', 'alerts']],
+  ['people', 'الطلاب', 'people', ['students', 's/breaks', 'returns', 's/suggestions']],
+  ['admin', 'الإدارة', 'gear', ['settings', 'schedule', 'users', 'audit']]];
+const FIXED = { settings: 'إعدادات الموقع', users: 'المستخدمون', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
+const PAGES = { home: homePage, day: dayPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
+const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
+function allowed(r) {
+  const { sections, can } = App.schema, role = App.user.role;
+  if (r.startsWith('s/')) return !!sections[r.slice(2)];
+  if (r === 'help') return true;
+  if (r === 'home' || r === 'alerts') return role !== 'student';
+  if (['settings', 'users', 'audit'].includes(r)) return can.admin;
+  if (r === 'schedule') return can.roster;
+  return !!PAGES[r] && can.reports;
+}
+const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
+
+function shell() {
+  const { roles } = App.schema, u = App.user, acting = u.role !== u.real_role, B = App.brand;
+  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('a', { href: '#/' + items[0], 'data-door': k }, icon(ic), h('span', {}, l))));
+  const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
+  const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
+    u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
+    h('h3', {}, 'الحساب'), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
+    h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
+  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.children.length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
+      h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
+      allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
+      h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu),
+    nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
+      App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وكل ما تكتبه يُمسح عند تحديث الصفحة. لا تكتب بيانات حقيقية.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
+}
+async function route() {
+  if (!App.schema) return;
+  const home = allowed('home') ? 'home' : 's/' + Object.keys(App.schema.sections)[0];
+  let r = location.hash.slice(2) || home;
+  const person = /^student\/(\d+)$/.exec(r);
+  if (person ? !App.schema.can.reports : !allowed(r)) r = home;
+  const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
+  document.querySelectorAll('.doors a').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+  $('#tabs').hidden = !door || door[3].length < 2;
+  $('#tabs').replaceChildren(...(door ? door[3].map(k => h('a', { href: '#/' + k, 'aria-current': k === base ? 'page' : null }, title(k))) : []));
+  const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
+  const me = ++drawing, same = App.route === r, y = scrollY;
+  App.route = r; pending = false;
+  try {
+    const page = await (person ? studentPage(person[1]) : r.startsWith('s/') ? sectionPage(App.schema.sections[r.slice(2)]) : PAGES[r]());
+    if (me !== drawing) return;
+    $('#tip').hidden = true;
+    $('#main').replaceChildren(...[page].flat(4).filter(Boolean));
+    document.title = `${$('#main h1')?.textContent || title(base)} | ${App.brand.name}`;
+    $('#live').textContent = `آخر تحديث ${nowTime()}`;
+    scrollTo(0, same ? y : 0);
+    badge();
+  } catch (e) {
+    if (e.status === 401) return boot();
+    if (me === drawing) $('#main').replaceChildren(h('h1', {}, 'تعذر فتح الصفحة'), h('p', {}, e.message), btn('إعادة المحاولة', route));
+  }
+}
+async function badge() {
+  const n = $('#nalerts'); if (!n) return;
+  try { const open = (await api('GET', 'alerts')).filter(a => !a.ack).length; n.textContent = open; n.hidden = !open; n.parentElement.setAttribute('aria-label', `التنبيهات المفتوحة: ${open}`); } catch { /* تظهر المشكلة في الصفحة نفسها */ }
+}
+addEventListener('hashchange', route);
+
+/* ---------- البحث في كل شيء ---------- */
+function searchBox() {
+  if ($('dialog')) return;
+  const out = h('div', { class: 'found' }), q = h('input', { type: 'search', placeholder: 'رقم طالب، اسم، عنوان محاضرة، إصابة', 'aria-label': 'بحث', autofocus: true });
+  let timer, seq = 0;
+  const run = async () => {
+    const v = q.value.trim(), me = ++seq;
+    if (!v) { out.replaceChildren(h('p', { class: 'soft' }, 'اكتب أي كلمة أو رقم. يمكنك فتح البحث من أي صفحة بـ Ctrl+K.')); return; }
+    try {
+      const r = await api('GET', 'search?q=' + encodeURIComponent(v)); if (me !== seq) return;
+      const pages = doors().flatMap(d => d[3]).filter(k => title(k).includes(v)), secs = App.schema.sections;
+      const row = (ic, t, s, fn) => h('button', { type: 'button', onclick: fn }, icon(ic), h('span', {}, h('b', {}, t), h('small', {}, s)));
+      out.replaceChildren(...[pages.length && [h('h3', {}, 'الصفحات'), pages.map(k => row('open_page', title(k), '', () => { d.close(); location.hash = '#/' + k; }))],
+        r.students.length && [h('h3', {}, 'الطلاب'), r.students.map(s => row('people', `${s.number} ${s.name}`, unitOf(s), () => { d.close(); location.hash = '#/student/' + s.id; }))],
+        r.records.length && [h('h3', {}, 'السجلات'), r.records.map(x => row(secs[x.section].icon, x.student ? `${x.student.name}: ${x.data.injury}` : x.data.title || x.data.activity || x.data.meal || x.data.type || x.data.kind, `${secs[x.section].label}، ${shortDate(x.date)}`, () => { d.close(); openRecord(secs[x.section], x); }))]].flat(3).filter(Boolean));
+      if (!out.children.length) out.replaceChildren(h('p', {}, `لا توجد نتائج لـ «${v}». جرّب جزءًا من الاسم أو الرقم.`));
+    } catch (e) { if (me === seq) out.replaceChildren(h('p', { class: 'err' }, e.message)); }
+  };
+  q.addEventListener('input', e => { e.stopPropagation(); clearTimeout(timer); timer = setTimeout(run, 200); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); out.querySelector('button')?.click(); } });
+  const d = dialog('بحث', h('div', { class: 'body' }, q, out), { wide: true });
+  run();
+}
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && App.schema && App.user) { e.preventDefault(); searchBox(); } });
+
+/* تحديث مستمر: نسأل الخادم كل 10 ثوانٍ، ولا نعيد الرسم أثناء الكتابة */
+let lastPing = Date.now();
+const busy = () => $('dialog') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || $('#main [data-dirty]') || $(':popover-open');
+setInterval(async () => {
+  if (!App.user || !App.schema || document.hidden) return;
+  try {
+    const { v } = await api('GET', 'version');
+    if (v !== App.version) { App.version = v; pending = true; }
+    if (pending && !busy()) { const look = JSON.stringify([App.brand, App.schema]); App.schema = await api('GET', 'schema'); applyBrand((await api('GET', 'state')).brand); if (look !== JSON.stringify([App.brand, App.schema])) shell(); route(); } else if (pending) $('#live').textContent = 'توجد بيانات جديدة، ستظهر بعد إنهاء الكتابة';
+  } catch (e) {
+    if (e.status === 401 && !$('dialog')) { App.schema = null; boot(); } else if (e.status === 0) $('#live').textContent = 'انقطع الاتصال بالخادم';
+  }
+}, 10000);
+['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'schema').catch(() => {}); } }, { passive: true }));
+const refresh = async () => { App.version = (await api('GET', 'version')).v; await route(); };
+
+async function usersPage() {
+  const all = await api('GET', 'users'), roles = App.schema.roles;
+  const edit = u => {
+    const active = h('input', { type: 'checkbox', checked: u ? !!u.active : true });
+    const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const v = Object.fromEntries(new FormData(f)); u ? await api('PUT', 'users/' + u.id, { ...v, active: active.checked }) : await api('POST', 'users', v); d.close(); toast('حُفظ المستخدم'); route(); }); } },
+      h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name }), !u && input('اسم المستخدم', 'username', 'text', { dir: 'ltr', autocomplete: 'off' }),
+        h('label', { class: 'field' }, h('span', {}, 'الصلاحية'), h('select', { name: 'role', required: true }, Object.entries(roles).map(([k, l]) => h('option', { value: k, selected: k === (u?.role || 'training') }, l)))),
+        input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة مرور مؤقتة', 'password', 'password', { required: !u, minlength: 10, autocomplete: 'new-password', help: 'يُطلب من المستخدم تغييرها عند أول دخول' }), u && h('label', { class: 'check' }, active, 'الحساب مفعل')), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+    const d = dialog(u ? 'تعديل مستخدم' : 'إضافة مستخدم', f);
+  };
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'المستخدمون'), h('p', {}, 'حساب مستقل لكل شخص، حتى يُعرف في سجل التدقيق من فعل ماذا.')), btn('نسخة احتياطية الآن', e => act(e, async () => { const r = await api('POST', 'backup', {}); toast(`حُفظت النسخة ${r.name} في مجلد backups على جهاز الخادم`); }), { icon: 'down' }), btn('إضافة مستخدم', () => edit(null), { icon: 'plus', cls: 'main' })),
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' })))))))];
+}
+async function auditPage() {
+  const a = await api('GET', 'audit');
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'سجل التدقيق'), h('p', {}, 'آخر 500 عملية. يُسجل كل دخول وإضافة وتعديل وحذف وتصدير.')), a.ok ? chip('good', 'السجل سليم ومتسلسل') : chip('bad', 'تحذير: السجل عُبث به خارج المنصة')),
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الوقت', 'المستخدم', 'العملية', 'التفاصيل'].map(x => h('th', {}, x)))), h('tbody', {}, a.rows.map(r => h('tr', {}, h('td', { 'data-l': 'الوقت' }, stamp(r.at)), h('td', { 'data-l': 'المستخدم' }, r.who), h('td', { 'data-l': 'العملية' }, r.action), h('td', { 'data-l': 'التفاصيل' }, r.detail && h('button', { class: 'link', onclick: () => { let t = r.detail; try { t = JSON.stringify(JSON.parse(t), null, 2); } catch { /* نص عادي */ } dialog(r.action, h('div', { class: 'body' }, h('p', { style: { 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere' } }, t)), { wide: true }); } }, 'عرض')))))))];
+}
+function helpPage() {
+  const { can, sections, pages } = App.schema, has = k => sections[k]?.can_write, role = App.user.role;
+  const S = (t, ...p) => h('section', {}, h('h2', {}, t), p.filter(Boolean).map(x => h('p', { class: 'para' }, x)));
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
+    has('shifts') && S('أثناء اليوم', 'افتح باب «اليوم». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
+    S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
+    S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
+    can.reports && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
+    can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
+    can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
+    can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),
+    can.lead && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
+    App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
+    S('حسابك', 'هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة.'))];
+}
+boot();
