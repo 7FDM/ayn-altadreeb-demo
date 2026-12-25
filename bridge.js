@@ -15,6 +15,7 @@ const Demo = (() => {
     w.onerror = e => fail(e.message || 'worker');
     w.onmessage = ({ data }) => {
       if (data.fatal) return fail(data.fatal);
+      if (data.ready) return offline();
       const p = wait.get(data.id); if (!p) return;
       wait.delete(data.id);
       if (data.error) { console.error(data.error); p.no(new Error(data.error)); } else p.ok(new Response(data.bytes, { status: data.status, headers: { 'Content-Type': data.type } }));
@@ -32,5 +33,15 @@ const Demo = (() => {
     a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  return { call, save };
+  /* حفظ الملفات في الجهاز بعد اكتمال التشغيل، حتى لا يبطئ أول فتح */
+  async function offline() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      const first = !navigator.serviceWorker.controller;
+      await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      if (first) toast('النسخة جاهزة للعمل دون إنترنت');
+    } catch (e) { console.warn('offline', e); }
+  }
+  return { call, save, offline };
 })();

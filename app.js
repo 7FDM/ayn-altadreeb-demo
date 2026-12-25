@@ -1,7 +1,7 @@
 'use strict';
 const STATE = { day: today(), week: today(), range: {} };
 let drawing = 0, pending = false;
-const rights = () => h('footer', { class: 'rights' }, 'جميع الحقوق محفوظة / إنشاء سالم عبدالوهاب الفدامه');
+const rights = () => h('footer', { class: 'rights' }, 'جميع الحقوق محفوظة © 2026 | سالم عبدالوهاب الفدامه');
 
 /* ---------- التثبيت كبرنامج على الجهاز. يظهر الزر فقط حين يسمح المتصفح بالتثبيت ---------- */
 let installer = null;
@@ -73,6 +73,7 @@ const DOORS = [
   ['admin', 'الإدارة', 'gear', ['settings', 'schedule', 'users', 'audit']]];
 const FIXED = { settings: 'إعدادات الموقع', users: 'المستخدمون', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
 const PAGES = { home: homePage, day: dayPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
+const PAGE_ICONS = { home: 'home', day: 'log', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
 function allowed(r) {
   const { sections, can } = App.schema, role = App.user.role;
@@ -87,7 +88,13 @@ const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(all
 
 function shell() {
   const { roles } = App.schema, u = App.user, acting = u.role !== u.real_role, B = App.brand;
-  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('a', { href: '#/' + items[0], 'data-door': k }, icon(ic), h('span', {}, l))));
+  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' }, h('a', { href: '#/' + items[0], 'data-door': k }, icon(ic), h('span', {}, l)),
+    items.length > 1 && h('div', { class: 'fly' }, h('b', {}, l), items.map(r => h('a', { href: '#/' + r }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r)))))));
+  /* بعد اختيار صفحة، أو بزر Esc، تختفي القائمة حتى يبتعد المؤشر ويعود */
+  nav.addEventListener('click', e => { if (e.target.closest('a')) { nav.classList.add('quiet'); if (e.detail) document.activeElement?.blur(); } });
+  nav.addEventListener('keydown', e => { if (e.key === 'Escape') nav.classList.add('quiet'); });
+  nav.addEventListener('pointerleave', () => nav.classList.remove('quiet'));
+  nav.addEventListener('focusout', e => { if (!nav.contains(e.relatedTarget) && !nav.matches(':hover')) nav.classList.remove('quiet'); });
   const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
@@ -107,7 +114,8 @@ async function route() {
   const person = /^student\/(\d+)$/.exec(r);
   if (person ? !App.schema.can.reports : !allowed(r)) r = home;
   const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
-  document.querySelectorAll('.doors a').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('.fly a').forEach(a => a.getAttribute('href') === '#/' + base ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('.door > a').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
   $('#tabs').hidden = !door || door[3].length < 2;
   $('#tabs').replaceChildren(...(door ? door[3].map(k => h('a', { href: '#/' + k, 'aria-current': k === base ? 'page' : null }, title(k))) : []));
   const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
@@ -206,6 +214,6 @@ function helpPage() {
     can.lead && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
     S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
-    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة.'))];
+    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة. بعد أول فتح تعمل دون إنترنت.'))];
 }
 boot();
