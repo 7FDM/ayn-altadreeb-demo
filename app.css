@@ -43,6 +43,7 @@ main:focus { outline: 0; }
 /* الدرج بعد الضغط: بجانب الأيقونات في الشاشات الواسعة، وفوق الشريط السفلي في الجوال */
 .shade { display: none; position: fixed; inset: 0; z-index: 14; background: #0a1f2466; } .shell:has(.door.open) > .shade { display: block; }
 .open > .fly { display: grid; align-content: start; gap: .25rem; position: fixed; top: 64px; bottom: 0; inset-inline-start: 104px; width: 300px; padding: 1rem .8rem; overflow-y: auto; background: var(--white); box-shadow: 0 14px 34px #0a1f2433; } .open > .fly b { font: 600 1.4rem "Reem Kufi"; color: var(--ink); } .open > .fly a { min-height: 50px; font-size: 1.05rem; }
+@media (max-width: 1080px) { .open > .fly { inset-inline-start: 84px; } }
 @media (hover: hover) and (min-width: 761px) and (min-height: 481px) {
   .door:not(.open) > .fly { display: grid; gap: .1rem; position: absolute; top: 0; inset-inline-start: 100%; width: 250px; padding: .6rem; background: var(--white); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 34px #0a1f2433; visibility: hidden; opacity: 0; }
   .doors:not(.quiet, :has(.open)) .door:hover > .fly { visibility: visible; opacity: 1; transition: opacity .14s .2s, visibility 0s .2s; }
@@ -160,7 +161,7 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 
 /* ---------- المقاسات ---------- */
 @media (max-width: 1280px) { .live { display: none; } .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cover { grid-template-columns: minmax(0, 1fr) 190px; } .cover dl { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); justify-content: space-between; } }
-@media (max-width: 1080px) { .two { grid-template-columns: minmax(0, 1fr); } .two > * { margin-bottom: 0; } .two { margin-bottom: var(--gap); } .shell { grid-template-columns: 84px minmax(0, 1fr); } .open > .fly { inset-inline-start: 84px; } .shell.solo { grid-template-columns: minmax(0, 1fr); } .sum { grid-template-columns: minmax(0, 1fr) auto auto; } .sum .tx { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 1080px) { .two { grid-template-columns: minmax(0, 1fr); } .two > * { margin-bottom: 0; } .two { margin-bottom: var(--gap); } .shell { grid-template-columns: 84px minmax(0, 1fr); } .shell.solo { grid-template-columns: minmax(0, 1fr); } .sum { grid-template-columns: minmax(0, 1fr) auto auto; } .sum .tx { grid-column: 1 / -1; grid-row: 2; } }
 @media (max-width: 1024px) {
   table.stack:not(.edit) thead { display: none; } table.stack:not(.edit) tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); gap: .5rem 1rem; padding: .9rem .2rem; border-bottom: 1px solid var(--line); } table.stack:not(.edit) tr:last-child { border: 0; }
   table.stack:not(.edit) td { display: grid; align-content: start; justify-items: start; border: 0; padding: 0; max-width: none; white-space: normal; overflow-wrap: anywhere; } table.stack:not(.edit) td::before { content: attr(data-l); color: var(--soft); font-size: .86rem; } table.stack:not(.edit) td.go { display: flex; align-items: end; } table.stack:not(.edit) td.go::before, table.stack td.none { display: none; } table.stack:not(.edit) td.long { grid-column: 1 / -1; order: 9; }
