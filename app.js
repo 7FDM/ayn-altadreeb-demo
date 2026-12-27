@@ -88,22 +88,29 @@ const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(all
 
 function shell() {
   const { roles } = App.schema, u = App.user, acting = u.role !== u.real_role, B = App.brand;
-  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' }, h('a', { href: '#/' + items[0], 'data-door': k }, icon(ic), h('span', {}, l)),
-    items.length > 1 && h('div', { class: 'fly' }, h('b', {}, l), items.map(r => h('a', { href: '#/' + r }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r)))))));
+  /* تقريب المؤشر يعرض محتوى الباب مختصرًا، والضغط يفتح الدرج كاملًا */
+  const drawer = door => nav.querySelectorAll('.door').forEach(d => { d.classList.toggle('open', d === door); d.querySelector('button')?.setAttribute('aria-expanded', d === door); });
+  const press = e => { const d = e.currentTarget.parentElement, close = d.classList.contains('open'); drawer(close ? null : d); nav.classList.toggle('quiet', close); };
+  const link = (k, items) => (r, i) => h('a', { href: '#/' + r, class: k === 'today' && i && r.startsWith('s/') && !items[i - 1].startsWith('s/') ? 'cut' : null }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r));
+  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' },
+    items.length < 2 ? h('a', { href: '#/' + items[0], class: 'knob', 'data-door': k }, icon(ic), h('span', {}, l))
+      : [h('button', { type: 'button', class: 'knob', 'data-door': k, 'aria-expanded': false, 'aria-controls': 'fly-' + k, onclick: press }, icon(ic), h('span', {}, l)),
+        h('div', { class: 'fly', id: 'fly-' + k }, h('b', {}, l), items.map(link(k, items)))])));
+  const shade = h('div', { class: 'shade noprint', onclick: () => drawer(null) });
   /* بعد اختيار صفحة، أو بزر Esc، تختفي القائمة حتى يبتعد المؤشر ويعود */
-  nav.addEventListener('click', e => { if (e.target.closest('a')) { nav.classList.add('quiet'); if (e.detail) document.activeElement?.blur(); } });
-  nav.addEventListener('keydown', e => { if (e.key === 'Escape') nav.classList.add('quiet'); });
+  nav.addEventListener('click', e => { if (e.target.closest('a')) { drawer(null); nav.classList.add('quiet'); if (e.detail) document.activeElement?.blur(); } });
+  nav.addEventListener('keydown', e => { if (e.key === 'Escape') { nav.querySelector('.open > .knob')?.focus(); drawer(null); nav.classList.add('quiet'); } });
   nav.addEventListener('pointerleave', () => nav.classList.remove('quiet'));
-  nav.addEventListener('focusout', e => { if (!nav.contains(e.relatedTarget) && !nav.matches(':hover')) nav.classList.remove('quiet'); });
+  nav.addEventListener('focusout', e => { if (e.relatedTarget && !nav.contains(e.relatedTarget)) drawer(null); });
   const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
-  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.children.length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
+  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
-      h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu),
+      h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
       App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
 }
@@ -115,8 +122,9 @@ async function route() {
   if (person ? !App.schema.can.reports : !allowed(r)) r = home;
   const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
   document.querySelectorAll('.fly a').forEach(a => a.getAttribute('href') === '#/' + base ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  document.querySelectorAll('.door > a').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
-  $('#tabs').hidden = !door || door[3].length < 2;
+  document.querySelectorAll('.knob').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+  /* صفحات «اليوم» في الدرج وحده، فلا شريط فوقها */
+  $('#tabs').hidden = !door || door[0] === 'today' || door[3].length < 2;
   $('#tabs').replaceChildren(...(door ? door[3].map(k => h('a', { href: '#/' + k, 'aria-current': k === base ? 'page' : null }, title(k))) : []));
   const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
   const me = ++drawing, same = App.route === r, y = scrollY;
@@ -204,7 +212,7 @@ function helpPage() {
   const { can, sections, pages } = App.schema, has = k => sections[k]?.can_write, role = App.user.role;
   const S = (t, ...p) => h('section', {}, h('h2', {}, t), p.filter(Boolean).map(x => h('p', { class: 'para' }, x)));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
-    has('shifts') && S('أثناء اليوم', 'افتح باب «اليوم». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
+    has('shifts') && S('أثناء اليوم', 'اضغط «اليوم» ليفتح الدرج، ثم اختر «الرئيسية». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
     S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
     can.reports && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
