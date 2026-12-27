@@ -30,7 +30,7 @@ const pickGroup = (key, groups) => h('label', { class: 'field' }, h('span', {}, 
 function wordsForm(s) {
   const groups = GROUPS(s); STATE.wg ||= groups[0][0];
   const g = groups.find(x => x[0] === STATE.wg), keys = Object.keys(s.defaults).filter(g[2]), K = { label: 'اسم الصفحة', one: 'اسم السجل الواحد', hint: 'وصف الصفحة' };
-  const f = dirtyForm(async () => { const v = formOf(f), out = { ...s.words }; for (const k of keys) out[k] = v[k]; await api('PUT', 'settings/words', { value: out }); delete f.dataset.dirty; await settled('حُفظت الكلمات'); },
+  const f = dirtyForm(async () => { const v = formOf(f), out = Object.fromEntries(Object.entries(s.words).filter(([k]) => k in s.defaults)); for (const k of keys) out[k] = v[k]; await api('PUT', 'settings/words', { value: out }); delete f.dataset.dirty; await settled('حُفظت الكلمات'); },
     h('p', { class: 'soft gap' }, 'اترك الحقل فارغًا لتعود الكلمة الأصلية المكتوبة فوقه.'),
     h('div', { class: 'form' }, keys.map(k => { const [t, , p] = k.split('.'), name = t === 'f' || t === 'i' ? s.defaults[k] : t === 's' ? `${K[p]}: ${s.defaults[k]}` : `${K[p]}: ${s.defaults[k]}`;
       return h('label', { class: 'field' + (p === 'hint' ? ' full' : '') }, h('span', {}, name), h('input', { name: k, maxlength: p === 'hint' ? 300 : 60, value: s.words[k] || '', placeholder: s.defaults[k] })); })),

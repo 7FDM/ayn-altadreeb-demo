@@ -67,21 +67,21 @@ function changePw() {
 
 /* ---------- الأبواب الأربعة ---------- */
 const DOORS = [
-  ['today', 'اليوم', 'day', ['home', 'day', 's/shifts', 's/lectures', 's/meals', 's/sports', 's/rest', 's/open']],
+  ['today', 'اليوم', 'day', ['day', 's/shifts', 's/lectures', 's/meals', 's/sports', 's/rest', 's/open']],
   ['reports', 'التقارير', 'week', ['week', 'daily', 'breakstats']],
   ['people', 'الطلاب', 'people', ['students', 's/breaks', 'returns', 's/suggestions']],
   ['admin', 'الإدارة', 'gear', ['settings', 'schedule', 'users', 'audit']]];
 const FIXED = { settings: 'إعدادات الموقع', users: 'المستخدمون', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
-const PAGES = { home: homePage, day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
-const PAGE_ICONS = { home: 'home', day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
+const PAGES = { day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
+const PAGE_ICONS = { day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
 function allowed(r) {
   const { sections, can } = App.schema, role = App.user.role;
-  if (r.startsWith('s/')) return !!sections[r.slice(2)];
+  if (r.startsWith('s/')) return can.browse && !!sections[r.slice(2)];
   if (r === 'help') return true;
-  if (r === 'home' || r === 'alerts') return role !== 'student';
+  if (r === 'alerts') return can.browse && role !== 'student';
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
-  if (r === 'schedule') return can.roster;
+  if (r === 'schedule') return can.schedule;
   if (r === 'day' || r === 'week') return can[r];
   if (r === 'daily') return can.day;
   return !!PAGES[r] && can.reports;
@@ -95,7 +95,7 @@ function shell() {
   const press = e => { const d = e.currentTarget.parentElement, close = d.classList.contains('open'); drawer(close ? null : d); nav.classList.toggle('quiet', close); };
   const link = (k, items) => (r, i) => h('a', { href: '#/' + r, class: k === 'today' && i && r.startsWith('s/') && !items[i - 1].startsWith('s/') ? 'cut' : null }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r));
   const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' },
-    items.length < 2 ? h('a', { href: '#/' + items[0], class: 'knob', 'data-door': k }, icon(ic), h('span', {}, l))
+    items.length < 2 ? h('a', { href: '#/' + items[0], class: 'knob', 'data-door': k }, icon(items[0] === 'schedule' ? 'clock' : ic), h('span', {}, items[0] === 'schedule' ? title('schedule') : l))
       : [h('button', { type: 'button', class: 'knob', 'data-door': k, 'aria-expanded': false, 'aria-controls': 'fly-' + k, onclick: press }, icon(ic), h('span', {}, l)),
         h('div', { class: 'fly', id: 'fly-' + k }, h('b', {}, l), items.map(link(k, items)))])));
   const shade = h('div', { class: 'shade noprint', onclick: () => drawer(null) });
@@ -110,7 +110,7 @@ function shell() {
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
   $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
-      h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
+      App.schema.can.browse && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
@@ -118,7 +118,7 @@ function shell() {
 }
 async function route() {
   if (!App.schema) return;
-  const home = allowed('home') ? 'home' : 's/' + Object.keys(App.schema.sections)[0];
+  const home = allowed('day') ? 'day' : 's/' + Object.keys(App.schema.sections)[0];
   let r = location.hash.slice(2) || home;
   const person = /^student\/(\d+)$/.exec(r);
   if (person ? !App.schema.can.reports : !allowed(r)) r = home;
@@ -153,7 +153,7 @@ addEventListener('hashchange', route);
 
 /* ---------- البحث في كل شيء ---------- */
 function searchBox() {
-  if ($('dialog')) return;
+  if ($('dialog') || !App.schema.can.browse) return;
   const out = h('div', { class: 'found' }), q = h('input', { type: 'search', placeholder: 'رقم طالب، اسم، عنوان محاضرة، إصابة', 'aria-label': 'بحث', autofocus: true });
   let timer, seq = 0;
   const run = async () => {
@@ -195,8 +195,8 @@ const refresh = async () => { App.version = (await api('GET', 'version')).v; awa
 /* ملخص الصلاحيات كما يطبقه الخادم، حتى يعرف المدير ما يفتحه كل دور قبل أن يمنحه */
 function accessTable() {
   const td = (l, v) => h('td', { 'data-l': l }, v), list = x => x.length === Object.keys(App.schema.sections).length ? 'كل الأقسام' : x.join('، ');
-  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير'].map(x => h('th', {}, x)))),
-    h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', list(r.read)), td('يسجل في', list(r.write)), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'))))));
+  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير', 'جدول النوبات'].map(x => h('th', {}, x)))),
+    h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', r.only ? 'التقارير فقط' : list(r.read)), td('يسجل في', list(r.write) || 'لا شيء'), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'), td('جدول النوبات', r.schedule ? 'يعدله' : 'لا يعدله'))))));
 }
 async function usersPage() {
   const all = await api('GET', 'users'), roles = App.schema.roles;
@@ -220,10 +220,11 @@ function helpPage() {
   const { can, sections, pages } = App.schema, has = k => sections[k]?.can_write, role = App.user.role;
   const S = (t, ...p) => h('section', {}, h('h2', {}, t), p.filter(Boolean).map(x => h('p', { class: 'para' }, x)));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
-    has('shifts') && S('أثناء اليوم', 'اضغط «اليوم» ليفتح الدرج، ثم اختر «الرئيسية». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
-    S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
-    S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
-    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', 'تقرير النوبات اليومي يجمع نوبات اليوم كلها: اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
+    has('shifts') && S('أثناء اليوم', `افتح «${pages.day.label}»، وهو أول صفحة بعد الدخول. اضغط «تسجيل» أمام النوبة ليُحفظ الوقت الحالي، أو اكتب وقتها أولًا إن فات.`, 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
+    Object.values(sections).some(s => s.can_write) && S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
+    can.browse && S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
+    can.schedule && S(pages.schedule.label, 'أضف نوبة أو احذفها أو غيّر اسمها ووقتها المقرر وترتيبها، ثم اضغط «حفظ الجدول». التعديل لا يغير السجلات السابقة.'),
+    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', `تقرير النوبات اليومي يجمع نوبات اليوم كلها${has('shifts') ? ': اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت' : ''}.`, 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
     can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
     can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),

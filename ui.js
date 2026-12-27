@@ -18,7 +18,6 @@ function h(tag, props, ...kids) {
 }
 
 const ICONS = {
-  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   day: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4',
   week: 'M4 20V4M4 20h16M8 20v-6M12 20V9M16 20v-9M20 20V6',
   alert: 'M12 4 2.500 20h19zM12 10v5M12 17.500v.5',
