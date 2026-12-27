@@ -207,7 +207,7 @@ async function breakPage() {
   const tr = b.trend.map(t => ({ label: shortDate(t.date), value: t.value }));
   const lead = b.total ? `سُجلت ${count(b.total, W.brk)} لعدد ${b.students} من الطلاب، وضاع بسببها ${count(b.lost, W.day)} من التدريب. أكثر إصابة: ${b.injuries[0][0]} (${pct(b.injuries[0][1])}%). أكثر سبب مسجل: ${b.causes[0][0]} (${pct(b.causes[0][1])}%). تكررت الاستراحة لدى ${b.repeated} من الطلاب.` : 'لا توجد استراحات في هذه الفترة.';
   return [printHead(), h('div', { class: 'head' }, h('div', {}, h('h1', {}, pg.label), h('p', {}, pg.hint)), h('div', { class: 'filters noprint', style: { margin: 0 } }, h('label', {}, 'من', dt('from')), h('label', {}, 'إلى', dt('to'))),
-    h('a', { class: 'btn noprint', href: '#/s/breaks' }, icon('medical'), 'جدول الاستراحات'), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' })),
+    App.schema.can.browse && h('a', { class: 'btn noprint', href: '#/s/breaks' }, icon('medical'), 'جدول الاستراحات'), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' })),
   h('div', { class: 'blocks' }, h('section', {}, h('p', { class: 'lead' }, lead)),
     figure('causes', 'السبب المسجل', 'ما كتبه من سجل الاستراحة', b.total ? [['دائرة', 'chart', donut(b.causes, optionsOf('breaks', 'cause'))], ['أشرطة', 'bars', hb(b.causes, b.total)]] : [], ['السبب', 'العدد'], b.causes),
     figure('injuries', 'الإصابات الأكثر تكرارًا', '', [['أشرطة', 'bars', hb(b.injuries, b.total)], b.total && ['دائرة', 'chart', donut(b.injuries, optionsOf('breaks', 'injury'))]].filter(Boolean), ['الإصابة', 'العدد'], b.injuries),

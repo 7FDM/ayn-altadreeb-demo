@@ -163,7 +163,7 @@ async function sectionPage(sec) {
   const pickOpts = [...new Set([...(pf.options || App.schema.schedule.map(x => x[0])), ...recs.map(r => r.data[pf.key]).filter(Boolean)])];
   draw();
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, sec.label), h('p', {}, sec.hint)),
-    App.schema.can.reports && btn('تصدير', e => act(e, () => Demo.save(`export/${sec.key}?from=${st.from}&to=${st.to}`, `${sec.label}.csv`)), { icon: 'down', title: 'تصدير إلى Excel' }),
+    App.schema.can.people && btn('تصدير', e => act(e, () => Demo.save(`export/${sec.key}?from=${st.from}&to=${st.to}`, `${sec.label}.csv`)), { icon: 'down', title: 'تصدير إلى Excel' }),
     COPY[sec.key] && sec.can_write && btn('نفس أمس', e => act(e, () => sameAsYesterday(sec)), { icon: 'repeat' }),
     sec.can_write && btn(`إضافة ${sec.one}`, () => openRecord(sec, null), { icon: 'plus', cls: 'main' })),
   h('section', {}, h('div', { class: 'filters' }, h('label', {}, 'من', dt('from')), h('label', {}, 'إلى', dt('to')),
