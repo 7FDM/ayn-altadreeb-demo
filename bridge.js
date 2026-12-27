@@ -16,6 +16,7 @@ const Demo = (() => {
     w.onmessage = ({ data }) => {
       if (data.fatal) return fail(data.fatal);
       if (data.ready) return offline();
+      if (data.note) return toast(data.note, true);
       const p = wait.get(data.id); if (!p) return;
       wait.delete(data.id);
       if (data.error) { console.error(data.error); p.no(new Error(data.error)); } else p.ok(new Response(data.bytes, { status: data.status, headers: { 'Content-Type': data.type } }));
@@ -35,6 +36,8 @@ const Demo = (() => {
   }
   /* حفظ الملفات في الجهاز بعد اكتمال التشغيل، حتى لا يبطئ أول فتح */
   async function offline() {
+    /* يطلب من المتصفح ألا يحذف المحفوظ عند امتلاء الجهاز */
+    navigator.storage?.persist?.().catch(() => {});
     if (!('serviceWorker' in navigator)) return;
     try {
       const first = !navigator.serviceWorker.controller;
