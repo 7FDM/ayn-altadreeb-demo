@@ -16,7 +16,7 @@ function printDialog(key, week) {
     const v = formOf(form);
     PAPER[key] = { week: v.week?.trim(), notes: v.notes.trim() };
     try { localStorage.setItem('ayn-signers', JSON.stringify([0, 1].map(i => ({ rank: v['rank' + i].trim(), name: v['name' + i].trim(), title: v['title' + i].trim() })))); } catch { /* التخزين مغلق: تُطبع هذه المرة دون حفظ */ }
-    d.close(); await route(); print();
+    d.close(); await route(); await Promise.all([...document.querySelectorAll('#main img')].map(i => i.decode().catch(() => {}))); print();
   } }, h('p', { class: 'soft gap' }, 'كل الخانات اختيارية. ما تتركه فارغًا يبقى له مكان للكتابة بالقلم.'), h('div', { class: 'form' }, week && f('اسم الأسبوع', 'week', p.week, { placeholder: 'الأسبوع التاسع' }),
     h('label', { class: 'field full' }, h('span', {}, 'ملاحظات تظهر في التقرير'), h('textarea', { name: 'notes', rows: 3, maxlength: 600, value: p.notes || '' })),
     ['التوقيع الأيمن', 'التوقيع الأيسر'].map((l, i) => h('fieldset', { class: 'field sg' }, h('legend', {}, l), f('الرتبة', 'rank' + i, sg[i].rank), f('الاسم', 'name' + i, sg[i].name), f('المنصب', 'title' + i, sg[i].title)))),
@@ -24,7 +24,7 @@ function printDialog(key, week) {
   const d = dialog('تجهيز الطباعة', form, { wide: true });
 }
 
-const banner = (title, period, tag) => h('div', { class: 'pr-h' }, h('img', { src: 'print-logo.png', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h1', {}, title), h('b', {}, period)), h('i', {}, tag));
+const banner = (title, period, tag) => h('div', { class: 'pr-h' }, printLogo(), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h1', {}, title), h('b', {}, period)), h('i', {}, tag));
 const signBox = () => h('div', { class: 'pr-s' }, signers().map(s => h('div', {}, h('b', {}, s.title), h('span', {}, [s.rank, s.name].filter(Boolean).join(' ')), h('i'))));
 const paper = (head, ...body) => h('div', { class: 'ponly pr' }, head, body, signBox());
 const cards = list => h('div', { class: 'pr-c' }, list.filter(Boolean).map(([v, label, small, hot]) => h('div', { class: hot ? 'hot' : '' }, h('b', {}, arabic(v)), h('span', {}, label), small && h('small', {}, arabic(small)))));
@@ -46,7 +46,7 @@ async function weekExtras(w) {
 }
 function weekPaper(w, x) {
   const { weekly, pages, students = [] } = App.schema, key = 'w' + w.start, on = k => !weekly.hidden.includes(k), cur = w.overall.at(-1), prev = w.overall.at(-2), name = PAPER[key]?.week;
-  const of = (k, d) => (x[k] || []).filter(r => !d || r.date === d), late = r => r.data.done !== 'لم تُنفذ' && lateBy(r.data) > 5, un = r => r.data.done === 'لم تُنفذ', sh = of('shifts'), brk = of('breaks'), hurt = new Set(brk.map(r => r.data.student_id)).size;
+  const of = (k, d) => (x[k] || []).filter(r => !d || r.date === d), late = r => r.data.done !== 'لم تُنفذ' && lateBy(r.data) > App.brand.late, un = r => r.data.done === 'لم تُنفذ', sh = of('shifts'), brk = of('breaks'), hurt = new Set(brk.map(r => r.data.student_id)).size;
   const pills = d => { const s = of('shifts', d), l = s.filter(late), b = of('breaks', d).length; return [s.length > 0 && pill(`النوبات المسجلة: ${s.length}`), l.length > 0 && pill(`متأخرة: ${l.map(r => r.data.type).join('، ')}`, 'warn'), s.filter(un).map(r => pill(`لم تُنفذ: ${r.data.type}`, 'bad')),
     of('sports', d).map(r => pill(`${r.data.kind}: ${r.data.activity}${r.data.minutes ? `، ${r.data.minutes} دقيقة` : ''}`)), of('lectures', d).map(r => pill(`${r.data.kind} «${r.data.title}»`, 'hl')), of('open', d).map(r => pill(`${r.data.activity}: ${r.data.goal}`)), of('rest', d).filter(un).map(r => pill(`لم تُنفذ: ${r.data.kind}`, 'bad')), b > 0 && pill(`استراحات جديدة: ${b}`, 'warn')]; };
   const levels = h('table', {}, h('thead', {}, h('tr', {}, ['الجانب', 'من ١٠٠', 'التقدير', 'عن السابق', 'مبني على', 'أبرز سبب للنقص'].map(t => h('th', {}, t)))), h('tbody', {}, w.rows.map(r => { const y = r.why?.[0], v = r.value; return h('tr', {}, h('td', { class: 'nm' }, r.label), h('td', { class: 'v' }, v == null ? '' : arabic(v)), h('td', { class: levelTone(v) }, v == null ? '' : grade(v)[1]), h('td', { class: 'v' }, v == null || r.prev == null ? '' : v === r.prev ? 'مثله' : arabic(`${v > r.prev ? '▲' : '▼'} ${Math.abs(v - r.prev)}`)),
@@ -72,18 +72,18 @@ function weekPaper(w, x) {
 /* ---------- التقرير اليومي وتقرير النوبات اليومي. الأول يزيد مستوى كل جانب ---------- */
 function dayPaper(d, items, full) {
   const key = 'd' + d.date, secs = App.schema.sections, rows = items.map(x => ({ ...x, from: x.r?.data.planned || x.planned })).sort((a, b) => (a.from || '99').localeCompare(b.from || '99'));
-  const st = rows.filter(x => x.r).map(x => shiftState(x.r)), n = c => st.filter(s => s[0] === c).length, rest = new Set(d.on_break.map(b => b.number)).size, noted = rows.filter(x => x.r?.data.notes);
-  const pills = x => { const s = shiftState(x.r), t = x.r?.data; return [x.r && pill(`${s[1]}${t.actual ? ` (${clock(t.actual)})` : ''}`, { good: 'ok', warn: 'warn', bad: 'bad' }[s[0]]), (t?.contents || '').split(/[،,\n]/).map(c => c.trim()).filter(Boolean).map(c => pill(c))]; };
+  const st = rows.filter(x => x.r).map(x => shiftState(x.r)), n = c => st.filter(s => s[0] === c).length, rest = new Set(d.on_break.map(b => b.number)).size;
+  const pills = x => { const s = shiftState(x.r), t = x.r?.data; return [x.r && pill(`${s[1]}${t.actual ? ` (${clock(t.actual)})` : ''}`, { good: 'ok', warn: 'warn', bad: 'bad' }[s[0]]), (t?.contents || '').split(/[،,\n]/).map(c => c.trim()).filter(Boolean).map(c => pill(c)), t?.notes && h('span', { class: 'nq' }, h('b', {}, 'ملاحظة: '), arabic(t.notes))]; };
   const did = ['lectures', 'sports', 'meals', 'rest', 'open'].filter(k => secs[k]).map(k => [secs[k], d.records.filter(r => r.section === k)]).filter(([, rs]) => rs.length);
   const ix = d.indexes.filter(i => i.value != null), avg = ix.length ? Math.round(ix.reduce((a, i) => a + i.value, 0) / ix.length) : null, three = d.indexes.map((v, i) => i % 3 ? null : [v, d.indexes[i + 1], d.indexes[i + 2]]).filter(Boolean);
   const level = i => i ? [h('td', { class: 'nm' }, i.label), h('td', { class: 'v' }, i.value == null ? '' : arabic(i.value)), h('td', { class: levelTone(i.value) }, i.value == null ? 'لم يُسجل' : grade(i.value)[1])] : [h('td'), h('td'), h('td')];
   const page = paper(banner(full || App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`, 'تقرير يومي'),
     cards([full && [avg ?? '', 'مستوى اليوم', avg == null ? '' : grade(avg)[1], true], [rows.length, 'نوبات اليوم'], [n('good'), 'نُفذت في الوقت'], [n('warn'), 'متأخرة أو جزئية', '', n('warn') > 0], [n('bad'), 'لم تُنفذ', '', n('bad') > 0], d.strength > 0 && [d.strength - rest - d.partial, 'طالبًا جاهزًا', `من ${d.strength}`], d.strength > 0 && [rest, 'في استراحة', '', rest > 0]]),
-    part('سير اليوم', flow(rows.map((x, i) => [clock(x.from), x.name, '', pills(x), i % 2 ? 'alt' : ''])), h('p', { class: 'pr-k' }, 'الوقت بين القوسين هو الوقت الفعلي. التأخر حتى ٥ دقائق يُعد في الوقت.')),
+    part('سير اليوم', flow(rows.map((x, i) => [clock(x.from), x.name, '', pills(x), i % 2 ? 'alt' : ''])), h('p', { class: 'pr-k' }, arabic(`الوقت بين القوسين هو الوقت الفعلي. التأخر حتى ${count(App.brand.late, W.min)} يُعد في الوقت.`))),
     full && part('مستوى كل جانب', h('table', {}, h('thead', {}, h('tr', {}, [0, 1, 2].map(() => ['الجانب', 'من ١٠٠', 'التقدير'].map(t => h('th', {}, t))))), h('tbody', {}, three.map(p => h('tr', {}, p.map(level))))), h('p', { class: 'pr-k' }, arabic(`مستوى اليوم متوسط الجوانب المسجلة. ${LEVELS}`))),
     did.length > 0 && part('ما نُفذ اليوم', h('div', { class: 'pr-l plain' }, did.map(([s, rs]) => h('div', {}, h('b', {}, s.label), h('span', {}, arabic(describe(s.key, rs))))))),
     d.on_break.length > 0 && part('طلاب في استراحة', h('div', { class: 'pr-l' }, d.on_break.map(b => h('div', {}, h('b', {}, arabic(`${b.number} ${b.name}`)), h('span', {}, arabic(`${b.injury}، حتى ${shortDate(b.until)}`)))))),
-    noteBox(key, noted.map(x => h('p', {}, h('b', {}, `${x.name}: `), arabic(x.r.data.notes)))));
+    noteBox(key));
   /* صفوف أقصر ليبقى التقرير في صفحة واحدة */
   if (full) page.classList.add('one');
   return page;
