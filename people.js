@@ -1,4 +1,6 @@
 'use strict';
+/* رابط ملف الطالب لمن يفتح ملفات الطلاب، واسمه فقط لغيره */
+const studentLink = (id, name) => App.schema.can.students ? h('a', { class: 'link', href: '#/student/' + id }, name) : h('b', {}, name);
 /* ---------- الطلاب ومؤشر الخطر والعودة للتدريب ---------- */
 const RISK = { high: ['bad', 'خطر مرتفع'], medium: ['warn', 'يحتاج انتباه'], low: ['good', 'منخفض'] };
 const riskChip = r => r ? chip(RISK[r.level][0] + ' dotty', RISK[r.level][1]) : chip('', 'خارج القوة');
@@ -90,7 +92,7 @@ async function studentPage(id) {
   const p = await api('GET', 'people/' + id), s = p.student, stages = App.schema.stages, A = { approve: 'انتقل إلى', back: 'أُعيد إلى', request: 'طُلب الانتقال من', refuse: 'رُفض الانتقال من' };
   const events = [...p.breaks.map(b => ({ at: b.date, cls: 'bad', t: `استراحة: ${b.data.injury}`, d: `${count(b.data.days, W.day)}، السبب المرجح: ${b.data.cause}`, r: b })), ...p.log.map(l => ({ at: l.at, cls: l.action === 'approve' ? 'good' : 'warn', t: `${A[l.action]} «${stages[l.stage]}»`, d: `${l.who}${l.note ? '. ' + l.note : ''}` }))].sort((a, b) => b.at.localeCompare(a.at));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, s.name), h('p', {}, `الرقم العسكري ${s.number}${unitOf(s) ? '، ' + unitOf(s) : ''}`)), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
-    App.schema.sections.breaks.can_write && btn('تسجيل استراحة', () => openRecord(App.schema.sections.breaks, null, { student_id: s.id }), { icon: 'plus' }), App.schema.can.roster && btn('تعديل البيانات', () => editStudent(s), { cls: 'main' })),
+    App.schema.sections.breaks.can_add && btn('تسجيل استراحة', () => openRecord(App.schema.sections.breaks, null, { student_id: s.id }), { icon: 'plus' }), App.schema.can.roster && btn('تعديل البيانات', () => editStudent(s), { cls: 'main' })),
   h('div', { class: 'two half' }, h('section', {}, h('h2', {}, 'مؤشر خطر الإصابة'), p.risk ? [h('div', { class: 'riskbox' }, ring(p.risk.score, 'المؤشر'), riskChip(p.risk)), p.risk.reasons.length ? h('ul', { class: 'why' }, p.risk.reasons.map(r => h('li', {}, r))) : h('p', {}, 'لا توجد عوامل خطر مسجلة.')] : h('p', {}, 'الطالب خارج القوة.'), h('p', { class: 'soft' }, RISK_NOTE)),
     h('section', {}, h('h2', {}, App.schema.pages.returns.label), p.plan ? planCard(p.plan, true) : h('p', { class: 'empty' }, 'لا توجد خطة عودة مفتوحة.'))),
   h('section', {}, h('h2', {}, 'سجل الطالب'), events.length ? h('ol', { class: 'tl' }, events.map(e => h('li', { class: e.cls }, h('span', { class: 'soft' }, shortDate(e.at.slice(0, 10))), h('div', {}, e.r ? h('button', { class: 'link', onclick: () => openRecord(App.schema.sections.breaks, e.r) }, e.t) : h('b', {}, e.t), h('p', {}, e.d))))) : h('p', { class: 'empty' }, 'لا توجد استراحات مسجلة لهذا الطالب.'))];
@@ -100,7 +102,7 @@ async function studentPage(id) {
 function planCard(p, solo) {
   const stages = App.schema.stages, sup = App.schema.can.supervise, train = App.schema.can.request;
   const go = (action, note) => api('POST', 'returns/' + p.record_id, { action, note, stage: p.stage }).then(() => { toast({ approve: `انتقل ${p.name} إلى ${stages[p.stage + 1]}`, request: 'أُرسل الطلب إلى المشرف', back: `أُعيد ${p.name} إلى ${stages[p.stage - 1]}`, refuse: 'رُفض الطلب' }[action]); refresh(); });
-  return h('div', { class: 'plan' + (p.requested_by ? ' asked' : '') }, !solo && h('div', {}, h('a', { class: 'link', href: '#/student/' + p.student_id }, p.name), h('span', { class: 'soft' }, ` ${p.number}`)), h('p', {}, p.injury),
+  return h('div', { class: 'plan' + (p.requested_by ? ' asked' : '') }, !solo && h('div', {}, studentLink(p.student_id, p.name), h('span', { class: 'soft' }, ` ${p.number}`)), h('p', {}, p.injury),
     h('ol', { class: 'steps', 'aria-label': `المرحلة ${stages[p.stage]}` }, stages.map((x, i) => h('li', { class: i < p.stage ? 'done' : i === p.stage ? 'cur' : '' }, x))),
     p.resting ? h('p', { class: 'soft' }, `الاستراحة حتى ${shortDate(p.until)}`) : p.requested_by && h('p', { class: 'ask' }, `طلب ${p.requested_by} الانتقال إلى ${stages[p.stage + 1]}.${p.request_note ? ' ' + p.request_note : ''}`),
     p.stage < 3 && !p.resting && h('div', { class: 'acts noprint' },
