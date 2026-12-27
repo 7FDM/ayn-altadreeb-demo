@@ -70,7 +70,7 @@ async function dayPage() {
   /* أقسام لا يفتح هذا الدور سجلاتها: يظهر مستواها فقط */
   d.indexes.filter(i => !sections[i.key === 'march' ? 'sports' : i.key]).map(i => { const g = grade(i.value); return h('div', { class: 'sum' }, h('span', { class: 'nm' }, i.label), h('span', { class: 'gr' }, i.value != null ? chip(g[0], `${i.value} ${g[1]}`) : chip('', 'لم يُسجل')), h('span', { class: 'tx soft' }, 'المستوى فقط، والسجلات لدى القسم المختص.')); })), signs('معد الإيجاز', 'هيئة السيطرة')];
 }
-const printHead = () => h('div', { class: 'ph' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, App.brand.unit && h('b', {}, App.brand.unit), h('span', {}, App.brand.name)));
+const printHead = () => h('div', { class: 'ph' }, h('img', { src: 'print-logo.png', alt: '' }), h('div', {}, App.brand.unit && h('b', {}, App.brand.unit), h('span', {}, App.brand.name)));
 const signs = (...x) => h('div', { class: 'signs' }, x.map(t => h('div', {}, t)));
 
 /* ---------- تقرير النوبات اليومي: كل نوبات اليوم، ومكوناتها، وهل نُفذت في وقتها ---------- */

@@ -2,7 +2,7 @@
    عند كل فتح مع وجود اتصال يقارن الملفات بالمنشور ويجلب الجديد، فلا يلزم رقم إصدار ولا تعديل هذا الملف عند تغيير الموقع.
    ملفات index.html و app.css تُكتشف وحدها. أضف إلى EXTRA أي ملف لا يُذكر فيهما. */
 const PREFIX = 'ayn-demo-', DONE = '__complete', WAIT = 3000;
-const EXTRA = ['worker.js', 'app.zip', 'icon-192.png', 'icon-512.png', 'icon-mask.png'];
+const EXTRA = ['worker.js', 'app.zip', 'print-logo.png', 'icon-192.png', 'icon-512.png', 'icon-mask.png'];
 /* المحرك كبير ونادر التغيير: لا يُعاد تنزيله إلا إذا تغير LOCK */
 const LOCK = 'pyodide/pyodide-lock.json';
 const ENGINE = ['pyodide/pyodide.asm.mjs', 'pyodide/pyodide.asm.wasm', 'pyodide/pyodide.mjs', 'pyodide/python_stdlib.zip'];
