@@ -53,7 +53,7 @@ function gate(mode) {
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
     err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'),
     App.demo && mode === 'login' && h('div', { class: 'who' }, 'نسخة تجريبية ببيانات مختلقة. كلمة المرور لكل الحسابات: ', h('b', { dir: 'ltr' }, 'Tajriba-2026'), h('br'),
-      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب'));
+      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب، dabit ضابط التدريب، raees مدير قسم التدريب'));
   $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
     h('p', {}, B.tagline)), form, rights()));
   document.title = B.name;
@@ -82,6 +82,7 @@ function allowed(r) {
   if (r === 'home' || r === 'alerts') return role !== 'student';
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
   if (r === 'schedule') return can.roster;
+  if (r === 'day' || r === 'week') return can[r];
   return !!PAGES[r] && can.reports;
 }
 const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
@@ -190,6 +191,12 @@ setInterval(async () => {
 ['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'schema').catch(() => {}); } }, { passive: true }));
 const refresh = async () => { App.version = (await api('GET', 'version')).v; await route(); };
 
+/* ملخص الصلاحيات كما يطبقه الخادم، حتى يعرف المدير ما يفتحه كل دور قبل أن يمنحه */
+function accessTable() {
+  const td = (l, v) => h('td', { 'data-l': l }, v), list = x => x.length === Object.keys(App.schema.sections).length ? 'كل الأقسام' : x.join('، ');
+  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير'].map(x => h('th', {}, x)))),
+    h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', list(r.read)), td('يسجل في', list(r.write)), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'))))));
+}
 async function usersPage() {
   const all = await api('GET', 'users'), roles = App.schema.roles;
   const edit = u => {
@@ -201,7 +208,7 @@ async function usersPage() {
     const d = dialog(u ? 'تعديل مستخدم' : 'إضافة مستخدم', f);
   };
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'المستخدمون'), h('p', {}, 'حساب مستقل لكل شخص، حتى يُعرف في سجل التدقيق من فعل ماذا.')), btn('نسخة احتياطية الآن', e => act(e, async () => { const r = await api('POST', 'backup', {}); toast(`حُفظت النسخة ${r.name} في مجلد backups على جهاز الخادم`); }), { icon: 'down' }), btn('إضافة مستخدم', () => edit(null), { icon: 'plus', cls: 'main' })),
-    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' })))))))];
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' }))))))), accessTable()];
 }
 async function auditPage() {
   const a = await api('GET', 'audit');
@@ -215,7 +222,7 @@ function helpPage() {
     has('shifts') && S('أثناء اليوم', 'اضغط «اليوم» ليفتح الدرج، ثم اختر «الرئيسية». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
     S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
-    can.reports && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
+    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
     can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
     can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),
