@@ -41,7 +41,7 @@ main:focus { outline: 0; }
 .fly { display: none; } .fly b { padding: .1rem .6rem .4rem; color: var(--soft); font-weight: 400; font-size: .92rem; } .fly a { display: flex; align-items: center; gap: .7rem; min-height: 40px; padding: .2rem .6rem; border-radius: 6px; color: var(--ink); text-decoration: none; } .fly .ic { color: var(--soft); } .fly a:hover { background: var(--tint); } .fly a[aria-current] { background: var(--tint); font-weight: 600; } .fly a[aria-current] .ic { color: var(--petrol); }
 .fly a.cut { position: relative; margin-top: .9rem; } .fly a.cut::before { content: ""; position: absolute; inset: -.5rem .6rem auto; height: 1px; background: var(--line); }
 /* الدرج بعد الضغط: بجانب الأيقونات في الشاشات الواسعة، وفوق الشريط السفلي في الجوال */
-.shade { display: none; position: fixed; inset: 0; z-index: 14; background: #0a1f2466; } .doors:has(.open) ~ .shade { display: block; }
+.shade { display: none; position: fixed; inset: 0; z-index: 14; background: #0a1f2466; } .shell:has(.door.open) > .shade { display: block; }
 .open > .fly { display: grid; align-content: start; gap: .25rem; position: fixed; top: 64px; bottom: 0; inset-inline-start: 104px; width: 300px; padding: 1rem .8rem; overflow-y: auto; background: var(--white); box-shadow: 0 14px 34px #0a1f2433; } .open > .fly b { font: 600 1.4rem "Reem Kufi"; color: var(--ink); } .open > .fly a { min-height: 50px; font-size: 1.05rem; }
 @media (hover: hover) and (min-width: 761px) and (min-height: 481px) {
   .door:not(.open) > .fly { display: grid; gap: .1rem; position: absolute; top: 0; inset-inline-start: 100%; width: 250px; padding: .6rem; background: var(--white); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 34px #0a1f2433; visibility: hidden; opacity: 0; }
