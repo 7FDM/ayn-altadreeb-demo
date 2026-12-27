@@ -1,0 +1,5 @@
+project_id = "ayn-altadreeb"
+
+# الخادم يتحقق من الدخول بنفسه برمز الجلسة، لا برموز Supabase
+[functions.api]
+verify_jwt = false

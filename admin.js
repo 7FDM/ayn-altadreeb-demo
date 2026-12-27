@@ -4,7 +4,8 @@ async function settingsPage() {
   const s = await api('GET', 'settings'), tab = STATE.settings || 'look';
   const T = { look: ['الألوان والخط', lookForm], brand: ['الهوية والشعار', brandForm], reports: ['التقارير', reportForm], words: ['الكلمات والعناوين', wordsForm], lists: ['القوائم', listsForm] };
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'إعدادات الموقع'), h('p', {}, 'ألوان الموقع وخطه وهويته وتقاريره وكلماته وقوائمه.')),
-      btn('إرجاع كل الإعدادات', e => { if (confirm('ترجع الألوان والهوية والشعارات والكلمات والقوائم إلى الأصل. السجلات والحسابات وجدول النوبات لا تتأثر. هل تريد المتابعة؟')) act(e, async () => { await api('DELETE', 'settings'); $('#main form')?.removeAttribute('data-dirty'); await settled('رجعت الإعدادات إلى الأصل'); }); }, { cls: 'danger' })),
+      btn('إرجاع كل الإعدادات', e => { if (confirm('ترجع الألوان والهوية والشعارات والكلمات والقوائم إلى الأصل. السجلات والحسابات وجدول النوبات لا تتأثر. هل تريد المتابعة؟')) act(e, async () => { await api('DELETE', 'settings'); $('#main form')?.removeAttribute('data-dirty'); await settled('رجعت الإعدادات إلى الأصل'); }); }, { cls: 'danger' }),
+      !App.demo && btn('نسخة احتياطية', e => act(e, () => Demo.save('backup', `ayn-${today()}.json`)), { icon: 'down', title: 'تنزيل كل البيانات في ملف، دون كلمات المرور ومحتوى المرفقات' })),
     h('div', { class: 'tabs in' }, Object.entries(T).map(([k, v]) => h('button', { type: 'button', 'aria-pressed': k === tab, onclick: () => { if ($('#main [data-dirty]') && !confirm('لم تحفظ التعديلات. هل تريد الانتقال؟')) return; STATE.settings = k; route(); } }, v[0]))), T[tab][1](s)];
 }
 const settled = async msg => { toast(msg); const st = await api('GET', 'state'); applyBrand(st.brand); App.schema = await api('GET', 'schema'); App.version = (await api('GET', 'version')).v; shell(); route(); };
