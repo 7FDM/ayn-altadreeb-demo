@@ -36,6 +36,8 @@ function dayStrip(d) {
     })));
 }
 
+/* نوبات الجدول ثم ما سُجل خارجه */
+const dayItems = d => [...d.schedule.map(([name, planned]) => ({ name, planned, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })), ...d.records.filter(r => r.section === 'shifts').filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))];
 async function dayPage() {
   const d = await api('GET', 'day?date=' + STATE.day), { sections, can, pages } = App.schema, S = sections.shifts;
   const go = n => { STATE.day = n; route(); }, editable = S.can_write && !d.approval && d.date <= today();
@@ -50,9 +52,9 @@ async function dayPage() {
       btn('تسجيل', e => act(e, async () => { if (!v().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().checkValidity()) { v().focus(); throw new Error(`اكتب وقت «${name}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: name, planned, actual: v().value } }); toast(`سُجلت نوبة ${name}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` })));
   };
   const extra = d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)), rest = new Set(d.on_break.map(b => b.number)).size;
-  return [printHead(), h('div', { class: 'head' }, h('div', {}, h('h1', {}, pages.day.label), h('p', {}, longDate(d.date))),
+  return [dayPaper(d, dayItems(d), pages.day.label), h('div', { class: 'noprint' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, pages.day.label), h('p', {}, longDate(d.date))),
     h('div', { class: 'stepper noprint' }, btn('', () => go(addDays(d.date, -1)), { icon: 'prev', title: 'اليوم السابق' }), h('input', { type: 'date', 'aria-label': 'التاريخ', value: d.date, onchange: e => { if (e.target.value) { e.target.blur(); go(e.target.value); } } }), btn('', () => go(addDays(d.date, 1)), { icon: 'next', title: 'اليوم التالي' }), d.date !== today() && btn('اليوم', () => go(today()))),
-    btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
+    btn('طباعة', () => printDialog('d' + d.date), { icon: 'print', cls: 'noprint' }),
     can.lead && (d.approval ? btn('إلغاء الاعتماد', () => ask('إلغاء اعتماد الإيجاز', 'سبب الإلغاء (يُحفظ في سجل التدقيق)', 'إلغاء الاعتماد', true, async note => { await api('POST', 'unapprove', { date: d.date, note }); toast('أُلغي الاعتماد'); refresh(); }), { cls: 'noprint' })
       : d.date <= today() && btn('اعتماد الإيجاز', () => ask('اعتماد إيجاز اليوم', `بعد الاعتماد تُقفل سجلات اليوم ولا تُعدل.${d.missing.length ? ` أقسام لم تُسجل: ${d.missing.map(k => App.schema.labels[k]).join('، ')}.` : ''} ملاحظة (اختياري)`, 'اعتماد الإيجاز', false, async note => { await api('POST', 'approve', { date: d.date, note }); toast('اعتُمد الإيجاز'); refresh(); }), { icon: 'lock', cls: 'main noprint' }))),
   d.approval && h('div', { class: 'seal' }, icon('lock'), h('span', {}, `اعتمده ${d.approval.by}، ${stamp(d.approval.at)}. السجلات مقفلة.${d.approval.note ? ' ' + d.approval.note : ''}`)),
@@ -68,17 +70,16 @@ async function dayPage() {
       s.can_write && s.key !== 'shifts' && !(d.approval && s.key !== 'suggestions') ? btn('إضافة', () => openRecord(s, null, { _date: d.date }), { icon: 'plus', cls: 'small noprint', title: `إضافة ${s.one}` }) : h('span'));
   }),
   /* أقسام لا يفتح هذا الدور سجلاتها: يظهر مستواها فقط */
-  d.indexes.filter(i => !sections[i.key === 'march' ? 'sports' : i.key]).map(i => { const g = grade(i.value); return h('div', { class: 'sum' }, h('span', { class: 'nm' }, i.label), h('span', { class: 'gr' }, i.value != null ? chip(g[0], `${i.value} ${g[1]}`) : chip('', 'لم يُسجل')), h('span', { class: 'tx soft' }, 'المستوى فقط، والسجلات لدى القسم المختص.')); })), signs('معد الإيجاز', 'هيئة السيطرة')];
+  d.indexes.filter(i => !sections[i.key === 'march' ? 'sports' : i.key]).map(i => { const g = grade(i.value); return h('div', { class: 'sum' }, h('span', { class: 'nm' }, i.label), h('span', { class: 'gr' }, i.value != null ? chip(g[0], `${i.value} ${g[1]}`) : chip('', 'لم يُسجل')), h('span', { class: 'tx soft' }, 'المستوى فقط، والسجلات لدى القسم المختص.')); })))];
 }
 const printHead = () => h('div', { class: 'ph' }, h('img', { src: 'print-logo.png', alt: '' }), h('div', {}, App.brand.unit && h('b', {}, App.brand.unit), h('span', {}, App.brand.name)));
-const signs = (...x) => h('div', { class: 'signs' }, x.map(t => h('div', {}, t)));
 
 /* ---------- تقرير النوبات اليومي: كل نوبات اليوم، ومكوناتها، وهل نُفذت في وقتها ---------- */
 async function dailyPage() {
   const d = await api('GET', 'day?date=' + STATE.day), S = App.schema.sections.shifts, pg = App.schema.pages.daily;
   const canEdit = S?.can_write && !d.approval && d.date <= today(), editing = canEdit && STATE.dailyEdit === d.date;
   const go = n => { STATE.day = n; STATE.dailyEdit = ''; route(); }, shifts = d.records.filter(r => r.section === 'shifts');
-  const items = [...d.schedule.map(([name, planned]) => ({ name, planned, r: shifts.find(r => r.data.type === name) })), ...shifts.filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))];
+  const items = dayItems(d);
   const late = shifts.filter(r => r.data.done !== 'لم تُنفذ' && lateBy(r.data) > 5).length, un = shifts.filter(r => r.data.done === 'لم تُنفذ').length, part = shifts.filter(r => r.data.done === 'نُفذت جزئيًا' && !(lateBy(r.data) > 5)).length;
   const head = h('div', { class: 'head noprint' }, h('div', {}, h('h1', {}, pg.label), h('p', {}, longDate(d.date))),
     !editing && h('div', { class: 'stepper noprint' }, btn('', () => go(addDays(d.date, -1)), { icon: 'prev', title: 'اليوم السابق' }), h('input', { type: 'date', 'aria-label': 'التاريخ', value: d.date, onchange: e => { if (e.target.value) { e.target.blur(); go(e.target.value); } } }), btn('', () => go(addDays(d.date, 1)), { icon: 'next', title: 'اليوم التالي' }), d.date !== today() && btn('اليوم', () => go(today()))),
