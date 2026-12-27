@@ -69,16 +69,22 @@ function weekPaper(w, x) {
     noteBox(key, on('summary') && h('p', {}, h('b', {}, 'الخلاصة: '), arabic(weekText(w)))));
 }
 
-/* ---------- تقرير النوبات اليومي ---------- */
-function dayPaper(d, items) {
+/* ---------- التقرير اليومي وتقرير النوبات اليومي. الأول يزيد مستوى كل جانب ---------- */
+function dayPaper(d, items, full) {
   const key = 'd' + d.date, secs = App.schema.sections, rows = items.map(x => ({ ...x, from: x.r?.data.planned || x.planned })).sort((a, b) => (a.from || '99').localeCompare(b.from || '99'));
   const st = rows.filter(x => x.r).map(x => shiftState(x.r)), n = c => st.filter(s => s[0] === c).length, rest = new Set(d.on_break.map(b => b.number)).size, noted = rows.filter(x => x.r?.data.notes);
   const pills = x => { const s = shiftState(x.r), t = x.r?.data; return [x.r && pill(`${s[1]}${t.actual ? ` (${clock(t.actual)})` : ''}`, { good: 'ok', warn: 'warn', bad: 'bad' }[s[0]]), (t?.contents || '').split(/[،,\n]/).map(c => c.trim()).filter(Boolean).map(c => pill(c))]; };
   const did = ['lectures', 'sports', 'meals', 'rest', 'open'].filter(k => secs[k]).map(k => [secs[k], d.records.filter(r => r.section === k)]).filter(([, rs]) => rs.length);
-  return paper(banner(App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`, 'تقرير يومي'),
-    cards([[rows.length, 'نوبات اليوم'], [n('good'), 'نُفذت في الوقت'], [n('warn'), 'متأخرة أو جزئية', '', n('warn') > 0], [n('bad'), 'لم تُنفذ', '', n('bad') > 0], d.strength > 0 && [d.strength - rest - d.partial, 'طالبًا جاهزًا', `من ${d.strength}`], d.strength > 0 && [rest, 'في استراحة', '', rest > 0]]),
+  const ix = d.indexes.filter(i => i.value != null), avg = ix.length ? Math.round(ix.reduce((a, i) => a + i.value, 0) / ix.length) : null, three = d.indexes.map((v, i) => i % 3 ? null : [v, d.indexes[i + 1], d.indexes[i + 2]]).filter(Boolean);
+  const level = i => i ? [h('td', { class: 'nm' }, i.label), h('td', { class: 'v' }, i.value == null ? '' : arabic(i.value)), h('td', { class: levelTone(i.value) }, i.value == null ? 'لم يُسجل' : grade(i.value)[1])] : [h('td'), h('td'), h('td')];
+  const page = paper(banner(full || App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`, 'تقرير يومي'),
+    cards([full && [avg ?? '', 'مستوى اليوم', avg == null ? '' : grade(avg)[1], true], [rows.length, 'نوبات اليوم'], [n('good'), 'نُفذت في الوقت'], [n('warn'), 'متأخرة أو جزئية', '', n('warn') > 0], [n('bad'), 'لم تُنفذ', '', n('bad') > 0], d.strength > 0 && [d.strength - rest - d.partial, 'طالبًا جاهزًا', `من ${d.strength}`], d.strength > 0 && [rest, 'في استراحة', '', rest > 0]]),
     part('سير اليوم', flow(rows.map((x, i) => [clock(x.from), x.name, '', pills(x), i % 2 ? 'alt' : ''])), h('p', { class: 'pr-k' }, 'الوقت بين القوسين هو الوقت الفعلي. التأخر حتى ٥ دقائق يُعد في الوقت.')),
+    full && part('مستوى كل جانب', h('table', {}, h('thead', {}, h('tr', {}, [0, 1, 2].map(() => ['الجانب', 'من ١٠٠', 'التقدير'].map(t => h('th', {}, t))))), h('tbody', {}, three.map(p => h('tr', {}, p.map(level))))), h('p', { class: 'pr-k' }, arabic(`مستوى اليوم متوسط الجوانب المسجلة. ${LEVELS}`))),
     did.length > 0 && part('ما نُفذ اليوم', h('div', { class: 'pr-l plain' }, did.map(([s, rs]) => h('div', {}, h('b', {}, s.label), h('span', {}, arabic(describe(s.key, rs))))))),
     d.on_break.length > 0 && part('طلاب في استراحة', h('div', { class: 'pr-l' }, d.on_break.map(b => h('div', {}, h('b', {}, arabic(`${b.number} ${b.name}`)), h('span', {}, arabic(`${b.injury}، حتى ${shortDate(b.until)}`)))))),
     noteBox(key, noted.map(x => h('p', {}, h('b', {}, `${x.name}: `), arabic(x.r.data.notes)))));
+  /* صفوف أقصر ليبقى التقرير في صفحة واحدة */
+  if (full) page.classList.add('one');
+  return page;
 }

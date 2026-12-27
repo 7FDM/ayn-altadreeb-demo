@@ -51,9 +51,7 @@ function gate(mode) {
     mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: true }),
     mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
-    err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'),
-    App.demo && mode === 'login' && h('div', { class: 'who' }, 'نسخة تجريبية ببيانات مختلقة. كلمة المرور لكل الحسابات: ', h('b', { dir: 'ltr' }, 'Tajriba-2026'), h('br'),
-      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب، dabit ضابط التدريب، raees مدير قسم التدريب'));
+    err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'));
   $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
     h('p', {}, B.tagline)), form, rights()));
   document.title = B.name;
@@ -70,8 +68,8 @@ const DOORS = [
   ['today', 'اليوم', 'day', ['day', 's/shifts', 's/lectures', 's/meals', 's/sports', 's/rest', 's/open']],
   ['reports', 'التقارير', 'week', ['week', 'daily', 'breakstats']],
   ['people', 'الطلاب', 'people', ['students', 's/breaks', 'returns', 's/suggestions']],
-  ['admin', 'الإدارة', 'gear', ['settings', 'schedule', 'users', 'audit']]];
-const FIXED = { settings: 'إعدادات الموقع', users: 'المستخدمون', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
+  ['admin', 'الإدارة', 'gear', ['users', 'settings', 'schedule', 'audit']]];
+const FIXED = { settings: 'إعدادات الموقع', users: 'إدارة الحسابات', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
 const PAGES = { day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
 const PAGE_ICONS = { day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
@@ -198,18 +196,30 @@ function accessTable() {
   return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير', 'جدول النوبات'].map(x => h('th', {}, x)))),
     h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', r.only ? 'التقارير فقط' : list(r.read)), td('يسجل في', list(r.write) || 'لا شيء'), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'), td('جدول النوبات', r.schedule ? 'يعدله' : 'لا يعدله'))))));
 }
+/* ---------- إدارة الحسابات: لمدير النظام وحده ---------- */
 async function usersPage() {
-  const all = await api('GET', 'users'), roles = App.schema.roles;
+  const all = await api('GET', 'users'), { roles, access } = App.schema, me = App.user.id;
+  const say = k => { const a = access.find(x => x.key === k), rep = [a.day && 'اليومي', a.week && 'الأسبوعي'].filter(Boolean).join(' و'); return [a.only ? 'يطّلع على التقارير فقط ويطبعها' : `يطّلع على: ${a.read.join('، ')}`, a.write.length ? `يسجل في: ${a.write.join('، ')}` : 'لا يسجل شيئًا', !a.only && rep && `يرى التقرير ${rep}`, a.schedule && 'يعدل جدول النوبات'].filter(Boolean).join('. ') + '.'; };
+  const put = (u, o) => api('PUT', 'users/' + u.id, { name: u.name, username: u.username, role: u.role, active: !!u.active, ...o });
   const edit = u => {
-    const active = h('input', { type: 'checkbox', checked: u ? !!u.active : true });
-    const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const v = Object.fromEntries(new FormData(f)); u ? await api('PUT', 'users/' + u.id, { ...v, active: active.checked }) : await api('POST', 'users', v); d.close(); toast('حُفظ المستخدم'); route(); }); } },
-      h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name }), !u && input('اسم المستخدم', 'username', 'text', { dir: 'ltr', autocomplete: 'off' }),
-        h('label', { class: 'field' }, h('span', {}, 'الصلاحية'), h('select', { name: 'role', required: true }, Object.entries(roles).map(([k, l]) => h('option', { value: k, selected: k === (u?.role || 'training') }, l)))),
-        input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة مرور مؤقتة', 'password', 'password', { required: !u, minlength: 10, autocomplete: 'new-password', help: 'يُطلب من المستخدم تغييرها عند أول دخول' }), u && h('label', { class: 'check' }, active, 'الحساب مفعل')), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
-    const d = dialog(u ? 'تعديل مستخدم' : 'إضافة مستخدم', f);
+    const own = u?.id === me, tick = (l, on) => { const c = h('input', { type: 'checkbox', checked: on }); return [c, h('label', { class: 'check full' }, c, l)]; };
+    const [must, mustBox] = tick('يُطلب منه تغيير كلمة المرور عند أول دخول', !own), [active, activeBox] = tick('الحساب مفعل', u ? !!u.active : true), about = h('small', { class: 'soft' });
+    const role = h('select', { name: 'role', required: true, disabled: own, onchange: () => { about.textContent = say(role.value); } }, Object.entries(roles).map(([k, l]) => h('option', { value: k, selected: k === (u?.role || 'officer') }, l)));
+    about.textContent = say(role.value);
+    const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
+      const v = { ...formOf(f), role: role.value, active: active.checked, must_change: must.checked };
+      await (u ? put(u, v) : api('POST', 'users', v)); d.close(); toast(u ? 'حُفظ الحساب' : `أُنشئ حساب ${v.username}`); if (own) return boot(); route();
+    }); } }, h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name, maxlength: 120 }), input('اسم المستخدم', 'username', 'text', { value: u?.username, dir: 'ltr', autocomplete: 'off', maxlength: 40, help: 'يدخل به، دون مسافات' }),
+      h('label', { class: 'field full' }, h('span', {}, 'الصلاحية'), role, about),
+      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'text', { required: !u, minlength: 10, dir: 'ltr', autocomplete: 'off', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+    const d = dialog(u ? `تعديل حساب ${u.name}` : 'إنشاء حساب', f);
   };
-  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'المستخدمون'), h('p', {}, 'حساب مستقل لكل شخص، حتى يُعرف في سجل التدقيق من فعل ماذا.')), btn('نسخة احتياطية الآن', e => act(e, async () => { const r = await api('POST', 'backup', {}); toast(`حُفظت النسخة ${r.name} في مجلد backups على جهاز الخادم`); }), { icon: 'down' }), btn('إضافة مستخدم', () => edit(null), { icon: 'plus', cls: 'main' })),
-    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' }))))))), accessTable()];
+  const toggle = u => e => act(e, async () => { await put(u, { active: !u.active }); toast(u.active ? `أُوقف حساب ${u.name}` : `فُعّل حساب ${u.name}`); route(); });
+  const del = u => e => { if (confirm(`حذف حساب ${u.name}؟ لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.`)) act(e, async () => { await api('DELETE', 'users/' + u.id); toast('حُذف الحساب'); route(); }); };
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, FIXED.users), h('p', {}, 'أنشئ حسابًا لكل شخص واختر صلاحيته، وعدّله أو أوقفه أو احذفه متى شئت.')), btn('إنشاء حساب', () => edit(null), { icon: 'plus', cls: 'main' })),
+    App.demo && h('p', { class: 'soft gap' }, 'الحسابات محفوظة في هذا المتصفح فقط، فلا يدخل بها أحد من جهاز آخر.'),
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, h('b', {}, u.name)), h('td', { 'data-l': 'اسم المستخدم' }, h('bdi', {}, u.username)), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')),
+      h('td', { class: 'go' }, h('div', { class: 'go-b' }, btn('تعديل', () => edit(u), { cls: 'small' }), u.id !== me && [btn(u.active ? 'إيقاف' : 'تفعيل', toggle(u), { cls: 'small' }), btn('حذف', del(u), { cls: 'small danger' })]))))))), accessTable()];
 }
 async function auditPage() {
   const a = await api('GET', 'audit');
