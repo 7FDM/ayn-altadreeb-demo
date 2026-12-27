@@ -19,7 +19,7 @@ addEventListener('scroll', () => { $('#tip').hidden = true; }, { passive: true }
 const SHAPE = {};      // آخر شكل اختاره المستخدم لكل رسم
 /* views: [[اسم الشكل، أيقونته، العنصر]] ويضاف إليها الجدول دائمًا */
 function figure(id, title, note, views, head, rows, o = {}) {
-  const table = h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))), h('tbody', {}, rows.map(r => h('tr', {}, r.map(x => h('td', {}, x ?? 'لا بيانات')))))));
+  const table = h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))), h('tbody', {}, rows.map(r => h('tr', {}, r.map(x => h('td', {}, x ?? (o.blank ? '' : 'لا بيانات'))))))));
   const all = [...views, ['جدول', 'table', table]], box = h('div');
   const pick = i => { SHAPE[id] = i; box.replaceChildren(all[i][2]); [...bar.children].forEach((b, j) => b.setAttribute('aria-pressed', j === i)); if (o.legend) lg.hidden = i === all.length - 1; };
   const bar = h('div', { class: 'shapes noprint', role: 'group', 'aria-label': 'شكل العرض' }, all.map(([n, ic], i) => h('button', { type: 'button', title: n, 'aria-label': n, onclick: () => pick(i) }, icon(ic))));
@@ -73,9 +73,9 @@ function gauge(v, label) {
 const ring = (v, label) => tip(h('span', { class: 'ring' }, h('svg', { viewBox: '0 0 40 40' }, h('circle', { cx: 20, cy: 20, r: 16, class: 'track' }), v != null && h('circle', { cx: 20, cy: 20, r: 16, class: 'fill', pathLength: 100, 'stroke-dasharray': `${v} 100` })), h('b', {}, v ?? '-')), `${label}: ${v ?? 'لا بيانات'}`);
 /* خريطة حرارية: صف لكل جانب وعمود لكل يوم */
 function heat(cols, rows) {
-  const q = v => v == null ? 'q' : v >= 85 ? 'q4' : v >= 70 ? 'q3' : v >= 50 ? 'q2' : 'q1';
+  const q = v => v >= 85 ? 'q4' : v >= 70 ? 'q3' : v >= 50 ? 'q2' : 'q1';
   return h('div', { class: 'heat', style: { '--n': cols.length } }, h('span'), cols.map(c => h('span', { class: 'hd' }, c)),
-    rows.map(r => [h('span', { class: 'rw' }, r.label), r.values.map((v, i) => tip(h('span', { class: 'cell ' + q(v) }, v ?? ''), `${r.label}، ${cols[i]}: ${v ?? 'لا بيانات'}`))]));
+    rows.map(r => [h('span', { class: 'rw' }, r.label), r.values.map((v, i) => v == null ? h('span', { class: 'cell q' }) : tip(h('span', { class: 'cell ' + q(v) }, v), `${r.label}، ${cols[i]}: ${v}`))]));
 }
 const spark = (vals, weeks, label) => h('span', { class: 'spark' }, vals.map((v, i) => tip(h('span', {}, h('i', { class: i === vals.length - 1 ? 'cur' : '', style: { height: (v || 0) + '%' } })), `${label}، أسبوع ${shortDate(weeks[i])}: ${v ?? 'لا بيانات'}`)));
 const grade = v => v == null ? ['none', 'لا بيانات'] : v >= 85 ? ['good', 'ممتاز'] : v >= 70 ? ['good', 'جيد'] : v >= 50 ? ['warn', 'يحتاج متابعة'] : ['bad', 'ضعيف'];

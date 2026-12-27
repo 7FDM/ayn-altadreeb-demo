@@ -68,12 +68,12 @@ function changePw() {
 /* ---------- الأبواب الأربعة ---------- */
 const DOORS = [
   ['today', 'اليوم', 'day', ['home', 'day', 's/shifts', 's/lectures', 's/meals', 's/sports', 's/rest', 's/open']],
-  ['reports', 'التقارير', 'week', ['week', 'breakstats', 'alerts']],
+  ['reports', 'التقارير', 'week', ['week', 'daily', 'breakstats']],
   ['people', 'الطلاب', 'people', ['students', 's/breaks', 'returns', 's/suggestions']],
   ['admin', 'الإدارة', 'gear', ['settings', 'schedule', 'users', 'audit']]];
 const FIXED = { settings: 'إعدادات الموقع', users: 'المستخدمون', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
-const PAGES = { home: homePage, day: dayPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
-const PAGE_ICONS = { home: 'home', day: 'log', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
+const PAGES = { home: homePage, day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
+const PAGE_ICONS = { home: 'home', day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
 function allowed(r) {
   const { sections, can } = App.schema, role = App.user.role;
@@ -83,6 +83,7 @@ function allowed(r) {
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
   if (r === 'schedule') return can.roster;
   if (r === 'day' || r === 'week') return can[r];
+  if (r === 'daily') return can.day;
   return !!PAGES[r] && can.reports;
 }
 const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
@@ -222,7 +223,7 @@ function helpPage() {
     has('shifts') && S('أثناء اليوم', 'اضغط «اليوم» ليفتح الدرج، ثم اختر «الرئيسية». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
     S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
-    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
+    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', 'تقرير النوبات اليومي يجمع نوبات اليوم كلها: اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
     can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
     can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),

@@ -34,8 +34,8 @@ function nowCard(d) {
 }
 function nextList(d) {
   const S = App.schema.sections.shifts;
-  return h('section', {}, h('h2', {}, 'نوبات اليوم'), h('ul', { class: 'mini' }, d.schedule.map(([n, t]) => { const r = d.records.find(x => x.section === 'shifts' && x.data.type === n), l = r && lateBy(r.data);
-    return h('li', {}, h('span', {}, t), h('b', {}, n), r ? [chip(l > 5 ? 'warn' : 'good', lateText(l)), btn(r.data.discipline || d.approval ? 'عرض' : 'إكمال التقييم', () => openRecord(S, r, {}, !!d.approval), { cls: 'small' })] : chip('', 'لم تُسجل')); })), h('a', { class: 'link', href: '#/day' }, `فتح ${App.schema.pages.day.label}`));
+  return h('section', {}, h('h2', {}, 'نوبات اليوم'), h('ul', { class: 'mini' }, d.schedule.map(([n, t]) => { const r = d.records.find(x => x.section === 'shifts' && x.data.type === n), s = shiftState(r);
+    return h('li', {}, h('span', {}, t), h('b', {}, n), r ? [chip(s[0], s[1]), btn(r.data.discipline || r.data.done === 'لم تُنفذ' || d.approval ? 'عرض' : 'إكمال التقييم', () => openRecord(S, r, {}, !!d.approval), { cls: 'small' })] : chip('', 'لم تُسجل')); })), h('a', { class: 'link', href: '#/day' }, `فتح ${App.schema.pages.day.label}`));
 }
 const attention = open => h('section', {}, h('h2', {}, 'يحتاج انتباهك'), open.length ? h('ul', { class: 'mini' }, open.slice(0, 5).map(a => h('li', {}, chip(...LEVEL[a.level]), h('b', {}, a.title), h('span', { class: 'soft' }, shortDate(a.date))))) : h('p', { class: 'empty' }, 'لا توجد تنبيهات مفتوحة.'), h('a', { class: 'link', href: '#/alerts' }, open.length > 5 ? `كل التنبيهات (${open.length})` : 'فتح التنبيهات'));
 async function mealsToday() {

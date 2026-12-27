@@ -2,12 +2,19 @@
 /* ---------- التقرير اليومي ---------- */
 const lateBy = d => d.planned && d.actual ? ((x => x > 720 ? x - 1440 : x < -720 ? x + 1440 : x)(mins(d.actual) - mins(d.planned))) : null;
 const lateText = n => n == null ? 'مسجلة' : n > 0 ? `تأخر ${count(n, W.min)}` : n < 0 ? `مبكر ${count(-n, W.min)}` : 'في الوقت';
+/* حالة النوبة: [لون الشارة، النص، شكل النقطة] */
+const shiftState = r => {
+  if (!r) return ['', 'لم تُسجل', 'wait'];
+  const n = lateBy(r.data), part = r.data.done === 'نُفذت جزئيًا';
+  if (r.data.done === 'لم تُنفذ') return ['bad', 'لم تُنفذ', 'late'];
+  return [n > 5 || part ? 'warn' : 'good', part ? `نُفذت جزئيًا${n > 5 ? `، ${lateText(n)}` : ''}` : lateText(n), n > 5 ? 'late' : 'ok'];
+};
 const avgRate = (rs, k) => { const x = rs.map(r => r.data[k]).filter(Boolean); return x.length ? RATES[Math.round(x.reduce((a, b) => a + b) / x.length) - 1] : null; };
 function describe(key, rs) {
   const list = k => [...new Set(rs.map(r => r.data[k]).filter(Boolean))].join('، '), n = (k, v) => rs.filter(r => r.data[k] === v).length;
   const join = a => a.filter(Boolean).join('. ') + '.';
   switch (key) {
-    case 'shifts': { const late = rs.filter(r => lateBy(r.data) > 5); return join([`سُجلت ${count(rs.length, W.shift)}`, late.length ? `تأخرت: ${late.map(r => `${r.data.type} (${count(lateBy(r.data), W.min)})`).join('، ')}` : 'لا تأخير يتجاوز 5 دقائق', avgRate(rs, 'discipline') && `الانضباط ${avgRate(rs, 'discipline')}`, avgRate(rs, 'adaptation') && `التأقلم ${avgRate(rs, 'adaptation')}`]); }
+    case 'shifts': { const late = rs.filter(r => lateBy(r.data) > 5), un = rs.filter(r => r.data.done === 'لم تُنفذ'); return join([`سُجلت ${count(rs.length, W.shift)}`, un.length && `لم تُنفذ: ${un.map(r => r.data.type).join('، ')}`, late.length ? `تأخرت: ${late.map(r => `${r.data.type} (${count(lateBy(r.data), W.min)})`).join('، ')}` : 'لا تأخير يتجاوز 5 دقائق', avgRate(rs, 'discipline') && `الانضباط ${avgRate(rs, 'discipline')}`, avgRate(rs, 'adaptation') && `التأقلم ${avgRate(rs, 'adaptation')}`]); }
     case 'lectures': return rs.map(r => `«${r.data.title}» ألقاها ${r.data.lecturer}، والأثر ${RATES[r.data.impact - 1]}${r.data.before != null && r.data.after != null ? ` (الاختبار من ${r.data.before}% إلى ${r.data.after}%)` : ''}`).join('. ') + '.';
     case 'meals': { const bad = rs.filter(r => r.data.safety !== 'سليمة' || r.data.enough !== 'كافية'); return join([`قُدمت: ${list('meal')}`, bad.length ? bad.map(r => `${r.data.meal}: ${r.data.safety}، والكمية ${r.data.enough}`).join('. ') : 'كلها سليمة وكافية', `الفائدة ${avgRate(rs, 'benefit')}`]); }
     case 'sports': { const s = rs.reduce((a, r) => a + (r.data.struggling || 0), 0); return join([list('activity'), `الأداء ${avgRate(rs, 'performance')}`, avgRate(rs, 'coordination') && `التوافق الحركي ${avgRate(rs, 'coordination')}`, n('fit', 'مرهق') && 'وُصف الجدول بأنه مرهق', s && `صعوبة في التوافق لدى ${count(s, W.stu)}`]); }
@@ -19,13 +26,13 @@ function describe(key, rs) {
 }
 function dayStrip(d) {
   const items = [...d.schedule.map(([name, t]) => ({ name, t, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })),
-    ...d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, t: r.data.planned || r.data.actual, r }))].sort((a, b) => a.t.localeCompare(b.t));
+    ...d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, t: r.data.planned || r.data.actual, r }))].filter(i => i.t).sort((a, b) => a.t.localeCompare(b.t));
   const lo = Math.min(...items.map(i => mins(i.t))), hi = Math.max(...items.map(i => mins(i.t))), pos = m => (m - lo) / Math.max(1, hi - lo) * 100 + '%';
   const now = mins(nowTime());
-  return h('section', { class: 'strip', 'aria-label': 'نوبات اليوم على خط الزمن' }, h('div', { class: 'key' }, [['ok', 'في الوقت'], ['late', 'متأخرة أكثر من 5 دقائق'], ['wait', 'لم تُسجل']].map(([c, l]) => h('span', {}, h('i', { class: c }), l)), d.date === today() && h('span', {}, `الساعة الآن ${nowTime()}`)),
+  return h('section', { class: 'strip', 'aria-label': 'نوبات اليوم على خط الزمن' }, h('div', { class: 'key' }, [['ok', 'في الوقت'], ['late', 'متأخرة أكثر من 5 دقائق أو لم تُنفذ'], ['wait', 'لم تُسجل']].map(([c, l]) => h('span', {}, h('i', { class: c }), l)), d.date === today() && h('span', {}, `الساعة الآن ${nowTime()}`)),
     h('div', { class: 'rail' }, d.date === today() && now >= lo && now <= hi && h('span', { class: 'now', style: { right: pos(now) } }), items.map((it, i) => {
-      const n = it.r && lateBy(it.r.data);
-      return h('div', { class: 'nob' + (i % 2 ? ' up' : ''), style: { right: pos(mins(it.t)) } }, tip(h('span', { class: 'dot ' + (!it.r ? 'wait' : n > 5 ? 'late' : 'ok') }), `${it.name}، المقرر ${it.t}${it.r ? `، الفعلي ${it.r.data.actual}، ${lateText(n)}` : '، لم تُسجل'}`), h('div', { class: 'tx' }, h('b', {}, it.r ? it.r.data.actual : it.t), it.name));
+      const s = shiftState(it.r), at = it.r?.data.actual;
+      return h('div', { class: 'nob' + (i % 2 ? ' up' : ''), style: { right: pos(mins(it.t)) } }, tip(h('span', { class: 'dot ' + s[2] }), `${it.name}، المقرر ${it.t}${at ? `، الفعلي ${at}` : ''}، ${s[1]}`), h('div', { class: 'tx' }, h('b', {}, at || it.t), it.name));
     })));
 }
 
@@ -33,9 +40,9 @@ async function dayPage() {
   const d = await api('GET', 'day?date=' + STATE.day), { sections, can, pages } = App.schema, S = sections.shifts;
   const go = n => { STATE.day = n; route(); }, editable = S.can_write && !d.approval && d.date <= today();
   const row = ([name, planned]) => {
-    const r = d.records.find(x => x.section === 'shifts' && x.data.type === name), n = r && lateBy(r.data);
-    const head = h('td', { class: 'nm' }, h('i', { class: 'dot ' + (!r ? 'wait' : n > 5 ? 'late' : 'ok') }), h('span', {}, h('b', {}, name), h('small', {}, planned && `المقرر ${planned}`)));
-    if (r) return h('tr', {}, head, h('td', { class: 'tm' }, h('b', {}, r.data.actual)), h('td', { class: 'st' }, chip(n > 5 ? 'warn' : 'good', lateText(n))), h('td', { class: 'go noprint' }, btn(!editable ? 'عرض' : r.data.discipline ? 'تعديل' : 'إكمال التقييم', () => openRecord(S, r, {}, !!d.approval), { cls: 'small' })));
+    const r = d.records.find(x => x.section === 'shifts' && x.data.type === name), s = shiftState(r);
+    const head = h('td', { class: 'nm' }, h('i', { class: 'dot ' + s[2] }), h('span', {}, h('b', {}, name), h('small', {}, planned && `المقرر ${planned}`)));
+    if (r) return h('tr', {}, head, h('td', { class: 'tm' }, h('b', {}, r.data.actual)), h('td', { class: 'st' }, chip(s[0], s[1])), h('td', { class: 'go noprint' }, btn(!editable ? 'عرض' : r.data.discipline || r.data.done === 'لم تُنفذ' ? 'تعديل' : 'إكمال التقييم', () => openRecord(S, r, {}, !!d.approval), { cls: 'small' })));
     if (!editable) return h('tr', {}, head, h('td', { class: 'tm' }), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go' }));
     const t = timePicker('', '', { label: `وقت ${name}`, planned }), v = () => t.querySelector('input');
     t.addEventListener('input', () => { v().value ? t.dataset.dirty = '1' : delete t.dataset.dirty; });
@@ -66,7 +73,93 @@ async function dayPage() {
 const printHead = () => h('div', { class: 'ph' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, App.brand.unit && h('b', {}, App.brand.unit), h('span', {}, App.brand.name)));
 const signs = (...x) => h('div', { class: 'signs' }, x.map(t => h('div', {}, t)));
 
+/* ---------- تقرير النوبات اليومي: كل نوبات اليوم، ومكوناتها، وهل نُفذت في وقتها ---------- */
+async function dailyPage() {
+  const d = await api('GET', 'day?date=' + STATE.day), S = App.schema.sections.shifts, pg = App.schema.pages.daily;
+  const canEdit = S?.can_write && !d.approval && d.date <= today(), editing = canEdit && STATE.dailyEdit === d.date;
+  const go = n => { STATE.day = n; STATE.dailyEdit = ''; route(); }, shifts = d.records.filter(r => r.section === 'shifts');
+  const items = [...d.schedule.map(([name, planned]) => ({ name, planned, r: shifts.find(r => r.data.type === name) })), ...shifts.filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))];
+  const late = shifts.filter(r => r.data.done !== 'لم تُنفذ' && lateBy(r.data) > 5).length, un = shifts.filter(r => r.data.done === 'لم تُنفذ').length, part = shifts.filter(r => r.data.done === 'نُفذت جزئيًا' && !(lateBy(r.data) > 5)).length;
+  const head = h('div', { class: 'head' }, h('div', {}, h('h1', {}, pg.label), h('p', {}, longDate(d.date))),
+    !editing && h('div', { class: 'stepper noprint' }, btn('', () => go(addDays(d.date, -1)), { icon: 'prev', title: 'اليوم السابق' }), h('input', { type: 'date', 'aria-label': 'التاريخ', value: d.date, onchange: e => { if (e.target.value) { e.target.blur(); go(e.target.value); } } }), btn('', () => go(addDays(d.date, 1)), { icon: 'next', title: 'اليوم التالي' }), d.date !== today() && btn('اليوم', () => go(today()))),
+    !editing && btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
+    canEdit && !editing && btn('تعديل التقرير', () => { STATE.dailyEdit = d.date; route(); }, { icon: 'log', cls: 'main noprint' }));
+  if (editing) return [head, dailyForm(d, S, items)];
+  return [printHead(), head, d.approval && h('div', { class: 'seal' }, icon('lock'), h('span', {}, `اعتمده ${d.approval.by}، ${stamp(d.approval.at)}. السجلات مقفلة.`)),
+    h('section', {}, h('div', { class: 'force' }, [['نوبات اليوم', items.length], ['نُفذت في الوقت', shifts.length - late - un - part], ['متأخرة', late], part && ['نُفذت جزئيًا', part], ['لم تُنفذ', un], ['لم تُسجل', items.length - shifts.length]].filter(Boolean).map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l)))),
+      stackTable(['النوبة', 'المقرر', 'الفعلي', 'هل نُفذت في وقتها؟', 'مكونات النوبة', 'ملاحظات'], items.map(({ name, planned, r }) => { const s = shiftState(r); return h('tr', {}, cell('النوبة', h('b', {}, name)), cell('المقرر', r?.data.planned || planned), cell('الفعلي', r?.data.actual || ''), cell('هل نُفذت في وقتها؟', chip(s[0], s[1])), cell('مكونات النوبة', r?.data.contents || '', 'wrap'), cell('ملاحظات', r?.data.notes || '', 'wrap')); }), 'daily')), signs('معد التقرير', 'هيئة السيطرة')];
+}
+function dailyForm(d, S, items) {
+  const box = h('div', { class: 'dr' }), rows = [], done = S.fields.find(f => f.key === 'done').options;
+  const add = ({ name, planned, r }) => {
+    const x = r?.data || {}, label = name || 'النوبة الجديدة';
+    const el = { type: name ? null : h('input', { type: 'text', maxlength: 60, 'aria-label': 'اسم النوبة', placeholder: 'اسم النوبة' }), planned: timePicker('', x.planned || planned, { label: `الوقت المقرر: ${label}` }), actual: timePicker('', x.actual, { label: `الوقت الفعلي: ${label}`, planned }),
+      done: h('select', {}, h('option', { value: '' }, 'حسب الوقت'), done.map(o => h('option', { value: o, selected: o === x.done }, o))), contents: h('textarea', { rows: 2, maxlength: 5000, value: x.contents || '' }), notes: h('textarea', { rows: 2, maxlength: 5000, value: x.notes || '' }) };
+    const of = k => el[k].matches('.tp') ? el[k].querySelector('input') : el[k], values = () => Object.fromEntries(Object.keys(el).filter(k => el[k]).map(k => [k, of(k).value.trim()]));
+    const st = h('span'), row = { name, r, el, of, values, was: null };
+    const sync = () => {
+      const v = values(), no = v.done === 'لم تُنفذ', a = of('actual');
+      if (no) a.value = '';
+      a.disabled = no; el.actual.querySelector('.tp-btn').disabled = no;
+      st.replaceChildren(chip(...shiftState(v.actual || no ? { data: v } : null).slice(0, 2)));
+    };
+    const f = (l, c, cls = '') => h('label', { class: 'field ' + cls }, h('span', {}, l), c), t = (l, c) => h('div', { class: 'field' }, h('span', {}, l), c);
+    row.box = h('fieldset', { class: 'dr-row' }, h('div', { class: 'dr-h' }, el.type || h('h3', {}, name), st), t('الوقت المقرر', el.planned), t('الوقت الفعلي', el.actual), f('التنفيذ', el.done), f('مكونات النوبة', el.contents, 'dr-w'), f('ملاحظات', el.notes, 'dr-w'));
+    row.box.addEventListener('input', () => { box.dataset.dirty = '1'; sync(); }); row.box.addEventListener('change', sync);
+    sync(); row.was = JSON.stringify(values()); rows.push(row); box.append(row.box);
+    return row;
+  };
+  items.forEach(add);
+  const save = async () => {
+    const list = rows.filter(x => JSON.stringify(x.values()) !== x.was);
+    for (const x of list) {
+      const v = x.values(), type = x.name || v.type, stop = (k, m) => { x.box.scrollIntoView({ block: 'center' }); x.of(k).focus(); throw new Error(m); };
+      if (!type) stop('type', 'اكتب اسم النوبة الجديدة');
+      for (const k of ['planned', 'actual']) if (!x.of(k).checkValidity()) stop(k, `اكتب وقت «${type}» مثل 07:30`);
+      if (!v.actual && v.done !== 'لم تُنفذ') stop('actual', `اكتب الوقت الفعلي لنوبة «${type}»، أو اختر أنها لم تُنفذ`);
+    }
+    for (const x of list) {
+      const v = x.values(), data = { ...x.r?.data, ...v, type: x.name || v.type };
+      const out = x.r ? await api('PUT', 'records/' + x.r.id, { date: d.date, data, version: x.r.version }) : await api('POST', 'records/shifts', { date: d.date, data });
+      x.r = { ...x.r, id: out.id, version: out.version, data }; x.was = JSON.stringify(v);
+    }
+    toast(list.length ? 'حُفظ التقرير' : 'لا توجد تغييرات'); leave();
+  };
+  const leave = () => { delete box.dataset.dirty; STATE.dailyEdit = ''; refresh(); };
+  /* المكونات تتكرر غالبًا كل يوم، فتُنقل من آخر يوم سُجلت فيه إلى الخانات الفارغة */
+  const copy = async () => {
+    const old = await api('GET', `records/shifts?from=${addDays(d.date, -14)}&to=${addDays(d.date, -1)}`); let n = 0;
+    for (const x of rows) { const v = x.values(), o = old.find(r => r.data.type === x.name && r.data.contents); if (o && !v.contents && (v.actual || v.done)) { x.el.contents.value = o.data.contents; n++; } }
+    if (n) box.dataset.dirty = '1';
+    toast(n ? `نُقلت مكونات ${count(n, W.shift)}. راجعها ثم احفظ` : 'لا توجد خانات فارغة لنوبات مسجلة');
+  };
+  return h('section', {}, h('div', { class: 'sec-h' }, h('p', { class: 'soft' }, 'عدّل ما تريد ثم احفظ مرة واحدة. النوبة التي لم يحن وقتها اتركها كما هي.'), btn('نقل المكونات من آخر يوم', e => act(e, copy), { icon: 'repeat', cls: 'small' })), box,
+    h('div', { class: 'acts dr-f' }, btn('حفظ التقرير', e => act(e, save), { icon: 'check', cls: 'main' }), btn('إضافة نوبة لهذا اليوم', () => { const x = add({ name: '', planned: '' }); box.dataset.dirty = '1'; x.el.type.focus(); }, { icon: 'plus' }), btn('إلغاء', () => { if (!box.dataset.dirty || confirm('لم تحفظ التغييرات. هل تريد الخروج؟')) leave(); }, { cls: 'ghost' })));
+}
+
 /* ---------- التقرير الأسبوعي ---------- */
+const LEVELS = '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.';
+const BASIS = 'المؤشر العام متوسط مستويات الجوانب المسجلة هذا الأسبوع، ولكل جانب الوزن نفسه. الجانب الذي لا سجلات له لا يدخل في الحساب.';
+const minus = n => n ? h('span', { class: 'minus' }, `خصم ${n}`) : h('span', { class: 'soft' }, 'لا خصم');
+/* سبب مستوى جانب واحد: مم يتكون، وأي السجلات خفّضته */
+function whySide(r, w) {
+  const g = grade(r.value), sec = App.schema.sections[r.section];
+  const open = x => btn('فتح السجل', e => act(e, async () => { const rec = await api('GET', 'record/' + x.id); d.close(); openRecord(sec, rec, {}, w.locked.includes(rec.date)); }), { cls: 'small' });
+  const item = x => h('li', {}, h('div', {}, h('b', {}, `${dayName(x.date)}، ${x.name}`), h('span', {}, x.reasons.join('، '))), minus(x.lost), sec && open(x));
+  const d = dialog(r.label, h('div', { class: 'body whys' }, h('div', { class: 'riskbox' }, ring(r.value, r.label), h('div', {}, chip(g[0], g[1]), h('p', {}, r.value == null ? 'لا توجد سجلات لهذا الجانب في هذا الأسبوع.' : `المستوى ${r.value} من 100، محسوب من سجلات هذا الأسبوع.`))),
+    r.parts.length > 0 && [h('h3', {}, 'على ماذا بُني المستوى'), h('p', { class: 'soft' }, r.parts.length > 1 ? 'المستوى متوسط العناصر التالية، ولكل عنصر الوزن نفسه.' : 'المستوى مبني على عنصر واحد.'),
+      h('ul', {}, r.parts.map(p => h('li', {}, h('div', {}, h('b', {}, `${p.label}: ${p.value} من 100`), h('span', { class: 'soft' }, p.basis)), minus(p.lost)))),
+      h('h3', {}, 'ما الذي خفّض المستوى'), !r.why ? h('p', { class: 'soft' }, 'تفاصيل السجلات متاحة للقسم المختص.') : r.why.length ? [h('p', { class: 'soft' }, 'الأكثر تأثيرًا أولًا. الخصم بالنقاط من مستوى هذا الجانب.'), h('ul', {}, r.why.slice(0, 8).map(item)), r.why.length > 8 && h('details', {}, h('summary', {}, `بقية الأسباب (${r.why.length - 8})`), h('ul', {}, r.why.slice(8).map(item)))] : h('p', {}, 'لا شيء. كل السجلات بدرجة كاملة.')]), { wide: true });
+}
+function whyOverall(w) {
+  const on = w.rows.filter(r => r.value != null), off = w.rows.filter(r => r.value == null), v = w.overall.at(-1), g = grade(v);
+  dialog('المؤشر العام', h('div', { class: 'body whys' }, h('div', { class: 'riskbox' }, ring(v, 'المؤشر العام'), h('div', {}, chip(g[0], g[1]), h('p', {}, BASIS))),
+    on.length > 0 && [h('p', {}, `الحساب: (${on.map(r => r.value).join(' + ')}) ÷ ${on.length} = ${v}`), h('h3', {}, 'ما الذي خفّض المؤشر'), h('ul', {}, [...on].sort((a, b) => a.value - b.value).map(r => h('li', {}, h('div', {}, h('b', {}, `${r.label}: ${r.value} من 100`), h('span', { class: 'soft' }, r.parts.map(p => `${p.label} ${p.value}`).join('، '))), minus(Math.round((100 - r.value) / on.length * 10) / 10), btn('السبب', () => whySide(r, w), { cls: 'small' }))))],
+    off.length > 0 && h('p', { class: 'soft' }, `لم تدخل في الحساب لعدم وجود سجلات: ${off.map(r => r.label).join('، ')}.`), h('p', { class: 'soft' }, LEVELS)), { wide: true });
+}
+/* جدول المستويات للطباعة، لأن النوافذ لا تُطبع */
+const levelTable = w => h('div', { class: 'ponly' }, h('table', { class: 'lvt' }, h('thead', {}, h('tr', {}, ['الجانب', 'المستوى', 'التقدير', 'عن السابق', 'مبني على', 'أبرز سبب للنقص'].map(x => h('th', {}, x)))), h('tbody', {}, w.rows.map(r => { const g = grade(r.value), y = r.why?.[0];
+  return h('tr', {}, h('td', {}, h('b', {}, r.label)), h('td', { class: 'v' }, r.value ?? ''), h('td', {}, r.value == null ? '' : chip(g[0], g[1])), h('td', {}, r.value == null || r.prev == null ? '' : delta(r.value, r.prev)), h('td', {}, r.parts.map(p => `${p.label} ${p.value}`).join('، ')), h('td', {}, y ? `${dayName(y.date)}، ${y.name}: ${y.reasons.join('، ')}` : '')); }))), h('p', { class: 'soft' }, `${BASIS} ${LEVELS}`));
 const delta = (a, b) => a == null || b == null ? 'لا مقارنة' : a === b ? 'دون تغيير' : a > b ? `▲ أعلى بـ ${a - b}` : `▼ أقل بـ ${b - a}`;
 function weekText(w) {
   const cur = w.overall.at(-1), prev = w.overall.at(-2), rows = w.rows.filter(r => r.value != null);
@@ -79,7 +172,7 @@ function weekText(w) {
   if (w.breaks.causes.length) s.push(`أكثر سبب مسجل: ${w.breaks.causes[0][0]}`);
   return s.join('. ') + '.';
 }
-const BLOCKS = { summary: 'الخلاصة', levels: 'مستوى كل جانب', matrix: 'خريطة الأسبوع', trend: 'مسار الأسابيع', impact: 'ما الذي يسبق الاستراحات؟', breaks: 'الاستراحات', causes: 'أسباب الاستراحات', delays: 'تأخر النوبات', lectures: 'المحاضرات والاقتراحات' };
+const BLOCKS = { summary: 'الخلاصة', levels: 'مستوى كل جانب', matrix: 'خريطة الأسبوع', trend: 'مسار الأسابيع', breaks: 'الاستراحات', causes: 'أسباب الاستراحات', lectures: 'المحاضرات والاقتراحات' };
 function arrangeWeek() {
   const w = App.schema.weekly, box = sortable(h('div'));
   w.order.forEach(k => box.append(h('div', { class: 'opt', 'data-item': k }, mover(BLOCKS[k]), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !w.hidden.includes(k) }), BLOCKS[k]))));
@@ -89,25 +182,20 @@ function arrangeWeek() {
 async function weekPage() {
   const w = await api('GET', 'week?start=' + STATE.week), go = n => { STATE.week = n; route(); }, { can, pages, sections, weekly } = App.schema;
   const cur = w.overall.at(-1), prev = w.overall.at(-2), days = w.daily.map(d => dayName(d.date)), lbl = s => `${dayName(s)} ${shortDate(s)}`;
-  const factors = w.impact.filter(f => f.enough), wait = w.impact.filter(f => !f.enough), mx = Math.max(.1, ...factors.flatMap(f => [f.good, f.bad]));
   const trendRows = w.weeks.map((d, i) => ({ label: shortDate(d), value: w.overall[i], tip: `أسبوع ${shortDate(d)}: ${w.overall[i] ?? 'لا بيانات'}` })), brk = w.weeks.map((d, i) => ({ label: shortDate(d), value: w.breaks.trend[i], tip: `أسبوع ${shortDate(d)}: ${w.breaks.trend[i]}` }));
-  const delays = w.delays.map(x => ({ label: dayName(x.date), value: x.value, tip: `${lbl(x.date)}: ${x.value ?? 'لا بيانات'}` }));
   const B = {
     summary: () => h('section', {}, h('p', { class: 'lead' }, weekText(w))),
-    levels: () => h('section', { class: 'wide' }, h('h2', {}, BLOCKS.levels), h('div', { class: 'levels' }, [...w.rows, { label: 'المؤشر العام', value: cur, prev, trend: w.overall }].map(r => { const g = grade(r.value); return h('div', { class: 'lv' }, ring(r.value, r.label), h('div', {}, h('b', {}, r.label), h('div', {}, chip(g[0], g[1]), h('small', {}, delta(r.value, r.prev)))), spark(r.trend, w.weeks, r.label)); })), h('p', { class: 'soft' }, 'الأعمدة الصغيرة مستوى آخر 8 أسابيع، والأخير هو هذا الأسبوع.')),
-    matrix: () => figure('matrix', BLOCKS.matrix, 'مستوى كل جانب في كل يوم. الأغمق أعلى.', [['خريطة', 'heat', heat(days, w.rows.map(r => ({ label: r.label, values: w.daily.map(d => d.values[r.key]) })))]], ['الجانب', ...days], w.rows.some(r => r.value != null) ? w.rows.map(r => [r.label, ...w.daily.map(d => d.values[r.key])]) : [], { cls: 'wide' }),
+    levels: () => h('section', { class: 'wide' }, h('h2', {}, BLOCKS.levels), h('p', { class: 'soft noprint' }, `${BASIS} اضغط أي دائرة لترى على ماذا بُني المستوى وما الذي خفّضه.`), levelTable(w), h('div', { class: 'levels noprint' }, [...w.rows, { label: 'المؤشر العام', value: cur, prev, trend: w.overall }].map(r => { const g = grade(r.value); const o = ring(r.value, r.label); o.removeAttribute('tabindex');
+      return h('div', { class: 'lv' }, h('button', { type: 'button', class: 'lv-b', 'aria-label': `${r.label}: ${r.value ?? 'لا بيانات'}. عرض السبب`, onclick: () => r.key ? whySide(r, w) : whyOverall(w) }, o, h('span', {}, h('b', {}, r.label), h('span', {}, chip(g[0], g[1]), h('small', {}, delta(r.value, r.prev))), h('small', { class: 'cta' }, 'عرض السبب'))), spark(r.trend, w.weeks, r.label)); })), h('p', { class: 'soft noprint' }, 'الأعمدة الصغيرة مستوى آخر 8 أسابيع، والأخير هو هذا الأسبوع.')),
+    matrix: () => figure('matrix', BLOCKS.matrix, 'مستوى كل جانب في كل يوم. الأغمق أعلى.', [['خريطة', 'heat', heat(days, w.rows.map(r => ({ label: r.label, values: w.daily.map(d => d.values[r.key]) })))]], ['الجانب', ...days], w.rows.map(r => [r.label, ...w.daily.map(d => d.values[r.key])]), { cls: 'wide', blank: true }),
     trend: () => figure('trend', BLOCKS.trend, 'المؤشر العام في آخر 8 أسابيع', [['خط', 'line', line(trendRows, { max: 100, grid: [50, 70, 85] })], ['أعمدة', 'week', columns(trendRows)]], ['بداية الأسبوع', 'المؤشر العام'], w.overall.some(v => v != null) ? trendRows.map(r => [r.label, r.value]) : []),
-    impact: () => figure('impact', BLOCKS.impact, 'متوسط الاستراحات الجديدة في الأيام الثلاثة التي تلي كل نوع من الأيام، خلال آخر 8 أسابيع. الفرق يدل على ارتباط يستحق المراجعة، ولا يثبت السبب وحده.',
-      [['أشرطة', 'bars', h('div', {}, factors.map(f => h('div', { class: 'pair' }, h('h4', {}, f.name), hbars([{ label: `بعد ${f.good_label}`, value: f.good, cls: 's1', tip: `بعد ${f.good_label}: ${f.good} استراحة، من ${count(f.good_n, W.day)}` }, { label: `بعد ${f.bad_label}`, value: f.bad, cls: 's2', tip: `بعد ${f.bad_label}: ${f.bad} استراحة، من ${count(f.bad_n, W.day)}` }], { max: mx }))), wait.length > 0 && h('p', { class: 'soft' }, `تحتاج بيانات أكثر (5 أيام على الأقل من كل نوع): ${wait.map(f => f.name).join('، ')}.`))]],
-      ['العامل', 'بعد يوم جيد', 'أيام', 'بعد يوم ضعيف', 'أيام'], w.impact.map(f => [f.name, f.good, f.good_n, f.bad, f.bad_n]), { legend: [['s1', 'يوم جيد'], ['s2', 'يوم ضعيف']], cls: 'wide' }),
     breaks: () => figure('wbreaks', 'الاستراحات الجديدة كل أسبوع', 'آخر 8 أسابيع', [['أعمدة', 'week', columns(brk)], ['خط', 'line', line(brk)]], ['بداية الأسبوع', 'الاستراحات'], brk.map(r => [r.label, r.value])),
     causes: () => figure('wcauses', BLOCKS.causes, 'حسب السبب المسجل هذا الأسبوع', w.breaks.causes.length ? [['دائرة', 'chart', donut(w.breaks.causes, optionsOf('breaks', 'cause'))], ['أشرطة', 'bars', hbars(w.breaks.causes.map(([label, value]) => ({ label, value })))]] : [], ['السبب', 'العدد'], w.breaks.causes),
-    delays: () => figure('delays', 'متوسط تأخر النوبات', 'بالدقائق لكل يوم من الأسبوع', [['أعمدة', 'week', columns(delays)], ['خط', 'line', line(delays)]], ['اليوم', 'متوسط التأخر بالدقائق'], w.delays.some(x => x.value != null) ? w.delays.map(x => [lbl(x.date), x.value]) : []),
     lectures: () => h('section', {}, h('h2', {}, `${sections.lectures.label} وأثرها`), w.lectures.length ? stackTable(['المحاضرة', 'ألقاها', 'الأثر', 'الاختبار'], w.lectures.map(l => h('tr', {}, cell('المحاضرة', l.title), cell('ألقاها', l.lecturer), cell('الأثر', RATES[l.impact - 1]), cell('الاختبار', l.before != null && l.after != null ? `من ${l.before}% إلى ${l.after}%` : 'لم يُجر')))) : h('p', { class: 'empty' }, 'لا توجد محاضرات في هذا الأسبوع.'), h('p', { class: 'soft' }, `اقتراحات الأسبوع: ${w.suggestions.count}، اعتُمد أو نُفذ منها ${w.suggestions.done}.`)),
   };
   return [h('div', { class: 'head noprint' }, h('div', {}, h('h1', {}, pages.week.label)), h('div', { class: 'stepper' }, btn('', () => go(addDays(w.start, -7)), { icon: 'prev', title: 'الأسبوع السابق' }), btn('هذا الأسبوع', () => go(today())), btn('', () => go(addDays(w.start, 7)), { icon: 'next', title: 'الأسبوع التالي' })), can.lead && btn('ترتيب التقرير', arrangeWeek, { icon: 'grip' }), btn('طباعة', () => print(), { icon: 'print' })),
   h('section', { class: 'cover' }, h('div', { class: 'who' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h2', {}, pages.week.label), h('p', {}, `${longDate(w.start)} إلى ${longDate(w.end)}`))),
-    gauge(cur, 'المؤشر العام'), h('dl', {}, [['عن الأسبوع السابق', delta(cur, prev)], ['استراحات جديدة', w.breaks.count], ['أيام تدريب مفقودة', w.breaks.lost], ['أيام معتمدة', `${w.approved} من 7`]].map(([l, v]) => h('div', {}, h('dt', {}, l), h('dd', {}, v))))),
+    h('button', { type: 'button', class: 'gauge-b', 'aria-label': `المؤشر العام: ${cur ?? 'لا بيانات'}. عرض أساس الحساب`, onclick: () => whyOverall(w) }, gauge(cur, 'المؤشر العام')), h('dl', {}, [['عن الأسبوع السابق', delta(cur, prev)], ['استراحات جديدة', w.breaks.count], ['أيام تدريب مفقودة', w.breaks.lost], ['أيام معتمدة', `${w.approved} من 7`]].map(([l, v]) => h('div', {}, h('dt', {}, l), h('dd', {}, v))))),
   h('div', { class: 'blocks' }, weekly.order.filter(k => !weekly.hidden.includes(k) && (k !== 'lectures' || sections.lectures)).map(k => B[k]())), signs('معد التقرير', 'هيئة السيطرة')];
 }
 const optionsOf = (s, f) => App.schema.sections[s].fields.find(x => x.key === f).options;
@@ -125,9 +213,8 @@ async function breakPage() {
   h('div', { class: 'blocks' }, h('section', {}, h('p', { class: 'lead' }, lead)),
     figure('causes', 'السبب المسجل', 'ما كتبه من سجل الاستراحة', b.total ? [['دائرة', 'chart', donut(b.causes, optionsOf('breaks', 'cause'))], ['أشرطة', 'bars', hb(b.causes, b.total)]] : [], ['السبب', 'العدد'], b.causes),
     figure('injuries', 'الإصابات الأكثر تكرارًا', '', [['أشرطة', 'bars', hb(b.injuries, b.total)], b.total && ['دائرة', 'chart', donut(b.injuries, optionsOf('breaks', 'injury'))]].filter(Boolean), ['الإصابة', 'العدد'], b.injuries),
-    figure('signs', 'ما سبق الاستراحة في السجلات', `ما رصدته المنصة في الأيام الثلاثة السابقة لكل استراحة. فُحصت ${b.checked} وقد تجتمع أكثر من علامة.`, [['حلقات', 'chart', h('div', { class: 'rings' }, b.signs.map(([k, v]) => h('div', {}, ring(Math.round(v / Math.max(1, b.checked) * 100), k), h('span', {}, k), h('small', {}, `${v} من ${b.checked}`))))], ['أشرطة', 'bars', hb(b.signs, b.checked)]], ['العلامة', 'عدد الاستراحات'], b.checked ? b.signs : [], { foot: null }),
     figure('btrend', 'الاستراحات عبر الأسابيع', 'حسب تاريخ بداية الأسبوع', [['خط', 'line', line(tr)], ['أعمدة', 'week', columns(tr)]], ['بداية الأسبوع', 'العدد'], b.total ? tr.map(t => [t.label, t.value]) : []),
-    b.companies.length > 0 && unit('comp', 'الاستراحات حسب السرية', b.companies), unit('plat', 'الاستراحات حسب الفصيل', b.platoons),
+    b.companies.length > 0 && unit('comp', 'الاستراحات حسب السرية', b.companies),
     h('section', { class: 'wide' }, h('h2', {}, 'طلاب تكررت استراحاتهم'), b.top.length ? stackTable(['الطالب', 'الاستراحات', 'مجموع الأيام', 'أكثر إصابة', 'السبب الغالب'], b.top.map(t => h('tr', {}, cell('الطالب', h('a', { class: 'link', href: '#/student/' + t.student_id }, `${t.number} ${t.name}`)), cell('الاستراحات', t.count), cell('مجموع الأيام', t.days), cell('أكثر إصابة', t.same > 1 ? chip('bad', t.same === 2 ? `${t.injury} مرتين` : `${t.injury} ${t.same} مرات`) : t.injury), cell('السبب الغالب', t.cause)))) : h('p', { class: 'empty' }, 'لا يوجد تكرار في هذه الفترة.')))];
 }
 
