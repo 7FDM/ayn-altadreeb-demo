@@ -53,7 +53,7 @@ function gate(mode) {
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
     err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'),
     App.demo && mode === 'login' && h('div', { class: 'who' }, 'نسخة تجريبية ببيانات مختلقة. كلمة المرور لكل الحسابات: ', h('b', { dir: 'ltr' }, 'Tajriba-2026'), h('br'),
-      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب'));
+      'modeer مدير، saytara سيطرة، tadreeb تدريب، riyadah رياضة، ieasha إعاشة، qiyadah قيادة، talib طالب، dabit ضابط التدريب، raees مدير قسم التدريب'));
   $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
     h('p', {}, B.tagline)), form, rights()));
   document.title = B.name;
@@ -82,31 +82,39 @@ function allowed(r) {
   if (r === 'home' || r === 'alerts') return role !== 'student';
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
   if (r === 'schedule') return can.roster;
-  if (r === 'daily') return can.day ?? can.reports;
+  if (r === 'day' || r === 'week') return can[r];
+  if (r === 'daily') return can.day;
   return !!PAGES[r] && can.reports;
 }
 const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
 
 function shell() {
   const { roles } = App.schema, u = App.user, acting = u.role !== u.real_role, B = App.brand;
-  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' }, h('a', { href: '#/' + items[0], 'data-door': k }, icon(ic), h('span', {}, l)),
-    items.length > 1 && h('div', { class: 'fly' }, h('b', {}, l), items.map(r => h('a', { href: '#/' + r }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r)))))));
+  /* تقريب المؤشر يعرض محتوى الباب مختصرًا، والضغط يفتح الدرج كاملًا */
+  const drawer = door => nav.querySelectorAll('.door').forEach(d => { d.classList.toggle('open', d === door); d.querySelector('button')?.setAttribute('aria-expanded', d === door); });
+  const press = e => { const d = e.currentTarget.parentElement, close = d.classList.contains('open'); drawer(close ? null : d); nav.classList.toggle('quiet', close); };
+  const link = (k, items) => (r, i) => h('a', { href: '#/' + r, class: k === 'today' && i && r.startsWith('s/') && !items[i - 1].startsWith('s/') ? 'cut' : null }, icon(r.startsWith('s/') ? App.schema.sections[r.slice(2)].icon : PAGE_ICONS[r]), title(r));
+  const nav = h('nav', { class: 'doors', 'aria-label': 'الأبواب الرئيسية' }, doors().map(([k, l, ic, items]) => h('div', { class: 'door' },
+    items.length < 2 ? h('a', { href: '#/' + items[0], class: 'knob', 'data-door': k }, icon(ic), h('span', {}, l))
+      : [h('button', { type: 'button', class: 'knob', 'data-door': k, 'aria-expanded': false, 'aria-controls': 'fly-' + k, onclick: press }, icon(ic), h('span', {}, l)),
+        h('div', { class: 'fly', id: 'fly-' + k }, h('b', {}, l), items.map(link(k, items)))])));
+  const shade = h('div', { class: 'shade noprint', onclick: () => drawer(null) });
   /* بعد اختيار صفحة، أو بزر Esc، تختفي القائمة حتى يبتعد المؤشر ويعود */
-  nav.addEventListener('click', e => { if (e.target.closest('a')) { nav.classList.add('quiet'); if (e.detail) document.activeElement?.blur(); } });
-  nav.addEventListener('keydown', e => { if (e.key === 'Escape') nav.classList.add('quiet'); });
+  nav.addEventListener('click', e => { if (e.target.closest('a')) { drawer(null); nav.classList.add('quiet'); if (e.detail) document.activeElement?.blur(); } });
+  nav.addEventListener('keydown', e => { if (e.key === 'Escape') { nav.querySelector('.open > .knob')?.focus(); drawer(null); nav.classList.add('quiet'); } });
   nav.addEventListener('pointerleave', () => nav.classList.remove('quiet'));
-  nav.addEventListener('focusout', e => { if (!nav.contains(e.relatedTarget) && !nav.matches(':hover')) nav.classList.remove('quiet'); });
+  nav.addEventListener('focusout', e => { if (e.relatedTarget && !nav.contains(e.relatedTarget)) drawer(null); });
   const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
-  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.children.length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
+  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
-      h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu),
+      h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
-      App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وكل ما تكتبه يُمسح عند تحديث الصفحة. لا تكتب بيانات حقيقية.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
+      App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
 }
 async function route() {
   if (!App.schema) return;
@@ -116,8 +124,9 @@ async function route() {
   if (person ? !App.schema.can.reports : !allowed(r)) r = home;
   const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
   document.querySelectorAll('.fly a').forEach(a => a.getAttribute('href') === '#/' + base ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  document.querySelectorAll('.door > a').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
-  $('#tabs').hidden = !door || door[3].length < 2;
+  document.querySelectorAll('.knob').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+  /* صفحات «اليوم» في الدرج وحده، فلا شريط فوقها */
+  $('#tabs').hidden = !door || door[0] === 'today' || door[3].length < 2;
   $('#tabs').replaceChildren(...(door ? door[3].map(k => h('a', { href: '#/' + k, 'aria-current': k === base ? 'page' : null }, title(k))) : []));
   const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
   const me = ++drawing, same = App.route === r, y = scrollY;
@@ -183,6 +192,12 @@ setInterval(async () => {
 ['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'schema').catch(() => {}); } }, { passive: true }));
 const refresh = async () => { App.version = (await api('GET', 'version')).v; await route(); };
 
+/* ملخص الصلاحيات كما يطبقه الخادم، حتى يعرف المدير ما يفتحه كل دور قبل أن يمنحه */
+function accessTable() {
+  const td = (l, v) => h('td', { 'data-l': l }, v), list = x => x.length === Object.keys(App.schema.sections).length ? 'كل الأقسام' : x.join('، ');
+  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير'].map(x => h('th', {}, x)))),
+    h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', list(r.read)), td('يسجل في', list(r.write)), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'))))));
+}
 async function usersPage() {
   const all = await api('GET', 'users'), roles = App.schema.roles;
   const edit = u => {
@@ -194,7 +209,7 @@ async function usersPage() {
     const d = dialog(u ? 'تعديل مستخدم' : 'إضافة مستخدم', f);
   };
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'المستخدمون'), h('p', {}, 'حساب مستقل لكل شخص، حتى يُعرف في سجل التدقيق من فعل ماذا.')), btn('نسخة احتياطية الآن', e => act(e, async () => { const r = await api('POST', 'backup', {}); toast(`حُفظت النسخة ${r.name} في مجلد backups على جهاز الخادم`); }), { icon: 'down' }), btn('إضافة مستخدم', () => edit(null), { icon: 'plus', cls: 'main' })),
-    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' })))))))];
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, u.name), h('td', { 'data-l': 'اسم المستخدم' }, u.username), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')), h('td', { class: 'go' }, btn('تعديل', () => edit(u), { cls: 'small' }))))))), accessTable()];
 }
 async function auditPage() {
   const a = await api('GET', 'audit');
@@ -205,16 +220,16 @@ function helpPage() {
   const { can, sections, pages } = App.schema, has = k => sections[k]?.can_write, role = App.user.role;
   const S = (t, ...p) => h('section', {}, h('h2', {}, t), p.filter(Boolean).map(x => h('p', { class: 'para' }, x)));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
-    has('shifts') && S('أثناء اليوم', 'افتح باب «اليوم». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
+    has('shifts') && S('أثناء اليوم', 'اضغط «اليوم» ليفتح الدرج، ثم اختر «الرئيسية». تظهر لك النوبة الحالية، فاضغط «تسجيل الآن»، أو «بوقت آخر» إن فات وقتها.', 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
     S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
-    can.reports && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', 'تقرير النوبات اليومي يجمع نوبات اليوم كلها: اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
+    can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', 'تقرير النوبات اليومي يجمع نوبات اليوم كلها: اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت.', 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
     can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
     can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),
     can.lead && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
     S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
-    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط، وما تكتبه يُمسح عند تحديث الصفحة. بعد أول فتح تعمل دون إنترنت.'))];
+    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح. بعد أول فتح تعمل دون إنترنت.'))];
 }
 boot();
