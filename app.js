@@ -19,7 +19,7 @@ function applyBrand(b) {
 async function boot() {
   document.querySelectorAll('dialog').forEach(d => d.remove());
   let s;
-  try { s = await api('GET', 'state'); } catch (e) { $('#app').replaceChildren(h('main', {}, h('h1', {}, 'المنصة لا تعمل الآن'), h('p', {}, e.message), btn('إعادة المحاولة', boot, { cls: 'main' })), rights()); return; }
+  try { s = await api('GET', 'state'); } catch (e) { $('#app').replaceChildren(h('main', {}, h('h1', {}, 'المنصة لا تعمل الآن'), h('p', {}, e.message), btn('إعادة المحاولة', () => location.reload(), { cls: 'main' })), rights()); return; }
   App.user = s.user; App.demo = s.demo; applyBrand(s.brand);
   if (s.setup) return gate('setup');
   if (!s.user) return gate('login');

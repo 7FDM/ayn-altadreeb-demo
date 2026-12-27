@@ -7,3 +7,5 @@
 جميع الحقوق محفوظة © 2026 | سالم عبدالوهاب الفدامه
 
 مكونات خارجية بتراخيصها: [Pyodide](https://github.com/pyodide/pyodide) (MPL-2.0)، وpypdf (BSD-3-Clause، داخل app.zip)، وخطا Reem Kufi وIBM Plex Sans Arabic (OFL، داخل مجلد fonts).
+
+بعد تعديل أي ملف شغّل `python3 stamp.py` قبل الرفع، وإلا لن تصل النسخة الجديدة إلى المتصفحات.

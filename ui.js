@@ -98,7 +98,7 @@ async function api(method, path, body, headers = {}) {
     r = await Demo.call('/api/' + path, { method, credentials: 'same-origin', cache: 'no-store',
       headers: { ...(method === 'GET' ? {} : { 'X-Requested-With': 'ayn', 'X-CSRF': App.user?.csrf || '' }), ...(body && !raw ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: raw ? body : body && JSON.stringify(body) });
-  } catch { throw Object.assign(new Error('تعذر تشغيل النسخة التجريبية. حدّث الصفحة'), { status: 0 }); }
+  } catch (x) { throw Object.assign(new Error(x.message === Demo.STALE ? x.message : 'تعذر تشغيل النسخة التجريبية. حدّث الصفحة'), { status: 0 }); }
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(out.error || 'تعذر تنفيذ الطلب'), { status: r.status });
   return out;

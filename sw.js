@@ -1,5 +1,5 @@
 /* يحفظ ملفات النسخة التجريبية في الجهاز لتعمل دون إنترنت. ما يكتبه المستخدم يحفظه worker.js.
-   عند كل فتح مع وجود اتصال يقارن الملفات بالمنشور ويجلب الجديد، فلا يلزم رقم إصدار ولا تعديل هذا الملف عند تغيير الموقع.
+   عند كل فتح مع وجود اتصال يقارن الملفات بالمنشور ويجلب الجديد، ولا يعتمد الجديد إلا إذا طابقت كل ملفاته version.json، حتى لا تختلط نسختان. شغّل stamp.py قبل كل رفع.
    ملفات index.html و app.css تُكتشف وحدها. أضف إلى EXTRA أي ملف لا يُذكر فيهما. */
 const PREFIX = 'ayn-demo-', DONE = '__complete', WAIT = 3000;
 const EXTRA = ['worker.js', 'app.zip', 'print-logo.png', 'icon-192.png', 'icon-512.png', 'icon-mask.png'];
@@ -17,6 +17,16 @@ async function get(url) {
   if (!r.ok) throw new Error(`${url} ${r.status}`);
   /* no-cache: وإلا استعمل المتصفح نسخة ذاكرته القديمة بدل ما حُفظ هنا */
   return new Response(await r.blob(), { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'Cache-Control': 'no-cache' } });
+}
+/* يرفض النسخة إن كان أي ملف فيها لا يطابق بصمته: النشر لم يكتمل بعد، والمحفوظ السابق يبقى حتى الفتح التالي */
+async function verify(files) {
+  const { files: want } = await (await get(abs('version.json'))).json(), root = abs('./');
+  await Promise.all([...files].map(async ([u, r]) => {
+    const name = u.split('?')[0].slice(root.length) || 'index.html';
+    if (!(name in want)) return;
+    const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (sum !== want[name]) throw new Error('mixed ' + name);
+  }));
 }
 async function same(a, b) {
   if (!a || !b) return false;
@@ -40,6 +50,7 @@ async function refresh() {
   for (const css of linked.filter(u => /\.css(\?|$)/.test(u)))
     await load(found(await files.get(css).clone().text(), /url\(\s*['"]?([^'")]+)['"]?\s*\)/g, css));
 
+  await verify(files);
   const keepEngine = old && await same(await old.match(abs(LOCK)), files.get(abs(LOCK)));
   if (keepEngine) {
     const equal = await Promise.all([...files].map(async ([u, r]) => same(await old.match(u), r)));
@@ -70,6 +81,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !inScope(e.request.url)) return;
   const page = e.request.mode === 'navigate';
+  if (!page && e.request.cache === 'reload') return;
   let update;
   if (page) { update = check().catch(() => {}); e.waitUntil(update); }
   e.respondWith((async () => {
