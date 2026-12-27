@@ -70,10 +70,22 @@ finally:
     demo.fill = _fill
 `);
 
+/* ملف البرنامج يجب أن يطابق البصمة المكتوبة في الصفحة، وإلا فهو من نسخة أخرى بقيت في ذاكرة المتصفح */
+async function program() {
+  const want = new URL(self.location.href).searchParams.get('app');
+  for (const cache of ['default', 'reload']) {
+    const r = await fetch(new URL(`./app.zip?v=${(want || '').slice(0, 12)}`, import.meta.url), { cache });
+    if (!r.ok) throw new Error('app.zip ' + r.status);
+    const zip = await r.arrayBuffer();
+    if (!want || [...new Uint8Array(await crypto.subtle.digest('SHA-256', zip))].map(b => b.toString(16).padStart(2, '0')).join('') === want) return zip;
+  }
+  postMessage({ stale: true });
+  return new Promise(() => {});
+}
 const ready = (async () => {
   const [p, zip] = await Promise.all([
     loadPyodide({ indexURL: new URL('./pyodide/', import.meta.url).href }),
-    fetch(new URL('./app.zip', import.meta.url)).then(r => { if (!r.ok) throw new Error('app.zip ' + r.status); return r.arrayBuffer(); })]);
+    program()]);
   py = p;
   py.unpackArchive(zip, 'zip', { extractDir: '/ayn/app' });
   py.runPython('import sys; sys.path.insert(0, "/ayn/app"); import ayn_web');
