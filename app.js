@@ -1,7 +1,7 @@
 'use strict';
 const STATE = { day: today(), week: today(), range: {} };
 let drawing = 0, pending = false;
-const rights = () => h('footer', { class: 'rights' }, 'جميع الحقوق محفوظة © 2026 | سالم عبدالوهاب الفدامه');
+const rights = () => h('footer', { class: 'rights' }, App.brand ? App.brand.rights : 'جميع الحقوق محفوظة © 2026 | سالم عبدالوهاب الفدامه');
 
 /* ---------- التثبيت كبرنامج على الجهاز. يظهر الزر فقط حين يسمح المتصفح بالتثبيت ---------- */
 let installer = null;
@@ -13,8 +13,8 @@ addEventListener('appinstalled', () => { installer = null; showInstall(); toast(
 /* ---------- الدخول ---------- */
 function applyBrand(b) {
   App.brand = b;
-  document.documentElement.style.setProperty('--petrol', b.primary);
-  document.documentElement.style.setProperty('--brass', b.accent);
+  paint(b);
+  try { localStorage.setItem('ayn-look', JSON.stringify({ primary: b.primary, accent: b.accent, chart: b.chart, size: b.size, head: b.head })); } catch { /* التخزين مغلق */ }
 }
 async function boot() {
   document.querySelectorAll('dialog').forEach(d => d.remove());
@@ -52,7 +52,7 @@ function gate(mode) {
     mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
     err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'));
-  $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
+  $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, brandLogo(), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
     h('p', {}, B.tagline)), form, rights()));
   document.title = B.name;
 }
@@ -80,7 +80,7 @@ function allowed(r) {
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
   return !!PAGES[r] && !!can[r];
 }
-const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
+const doors = () => DOORS.map(([k, l, ic, items]) => [k, App.schema.doors[k] || l, ic, items.filter(allowed)]).filter(d => d[3].length);
 
 function shell() {
   const { roles } = App.schema, u = App.user, acting = u.role !== u.real_role, B = App.brand;
@@ -103,7 +103,7 @@ function shell() {
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
-  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
+  $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, brandLogo(), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       App.schema.can.search && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
@@ -124,6 +124,7 @@ async function route() {
   $('#tabs').replaceChildren(...(door ? door[3].map(k => h('a', { href: '#/' + k, 'aria-current': k === base ? 'page' : null }, title(k))) : []));
   const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
   const me = ++drawing, same = App.route === r, y = scrollY;
+  paint(App.brand); /* يلغي معاينة ألوان لم تُحفظ */
   App.route = r; pending = false;
   try {
     const page = await (person ? studentPage(person[1]) : r.startsWith('s/') ? sectionPage(App.schema.sections[r.slice(2)]) : PAGES[r]());

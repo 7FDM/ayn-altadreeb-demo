@@ -36,6 +36,7 @@ const ICONS = {
   key: 'M8 16a4 4 0 1 1 3.500-6H21v4h-3v2h-3v-2h-3.500A4 4 0 0 1 8 16zM8 12h.1',
   log: 'M6 3h9l4 4v14H6zM9 9h6M9 13h7M9 17h7',
   chart: 'M12 3v9l7 5M12 3a9 9 0 1 0 .1 0',
+  note: 'M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5',
   plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', print: 'M7 9V4h10v5M5 9h14v8h-3v3H8v-3H5zM8 15h8',
   next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
   out: 'M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4', menu: 'M4 6h16M4 12h16M4 18h16', check: 'M5 12l5 5 9-10', clip: 'M18 9l-7.500 7.500a2.500 2.500 0 0 1-3.500-3.500L15 5a4 4 0 0 1 5.500 5.500L12 19',
@@ -66,6 +67,27 @@ const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
 const count = (n, [one, two, few, many]) => n === 0 ? `لا ${many}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
 const W = { brk: ['استراحة واحدة', 'استراحتان', 'استراحات', 'استراحة'], day: ['يوم واحد', 'يومان', 'أيام', 'يوم'], min: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
   stu: ['طالب واحد', 'طالبان', 'طلاب', 'طالب'], shift: ['نوبة واحدة', 'نوبتان', 'نوبات', 'نوبة'], al: ['تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهًا'] };
+
+/* ---------- ألوان الموقع وخطه: كل الدرجات في app.css مشتقة من هذه القيم ---------- */
+const contrast = (a, b) => {
+  const lum = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((s, x, i) => s + x * [.2126, .7152, .0722][i], 0);
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => m - n); return (y + .05) / (x + .05);
+};
+/* نفس شروط الخادم، حتى يظهر التنبيه أثناء الاختيار */
+const colorIssue = c => contrast(c.primary, '#ffffff') < 6 ? 'اللون الأساسي فاتح ولن تُقرأ الكتابة البيضاء فوقه. اختر درجة أغمق.' : contrast(c.accent, c.primary) < 3 ? 'لون التمييز قريب من اللون الأساسي ولن يظهر فوقه. اختر لونًا أفتح.' : contrast(c.chart, '#ffffff') < 3 ? 'لون الرسوم فاتح ولن تظهر الأعمدة والخطوط على الأبيض. اختر درجة أغمق.' : '';
+const markUrl = c => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="${c.primary}"/><path d="M5 24C11 14 17 10 24 10s13 4 19 14c-6 10-12 14-19 14S11 34 5 24Z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="m24 15 2.600 5.800 6.400.7-4.800 4.200 1.400 6.300L24 28.800 18.400 32l1.400-6.300-4.800-4.200 6.400-.7Z" fill="${c.accent}"/></svg>`);
+function paint(c) {
+  const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v);
+  set('--petrol', c.primary); set('--brass', c.accent); set('--s1', c.chart);
+  set('--on-brass', contrast(c.accent, '#1c1503') >= contrast(c.accent, '#ffffff') ? '#1c1503' : '#ffffff');
+  root.dataset.size = c.size; root.dataset.head = c.head;
+  $('meta[name=theme-color]').content = c.primary; $('link[rel=icon]').href = markUrl(c);
+  document.querySelectorAll('img[data-mark]').forEach(i => { i.src = markUrl(c); });
+}
+const brandLogo = () => h('img', App.brand.logo ? { src: App.brand.logo, alt: '' } : { src: markUrl(App.brand), alt: '', 'data-mark': true });
+const printLogo = () => h('img', { src: App.brand.print_logo || 'print-logo.png', alt: '' });
+/* يُحفظ الشكل ليظهر بألوانه من أول لحظة، قبل اكتمال التشغيل */
+try { const c = JSON.parse(localStorage.getItem('ayn-look')); if (c) paint(c); } catch { /* أول فتح */ }
 
 /* ---------- الاتصال بالخادم ---------- */
 const App = { user: null, schema: null, version: null };
@@ -105,8 +127,8 @@ function dialog(title, body, o = {}) {
   d.showModal();
   return d;
 }
-function ask(title, label, verb, required, fn) {
-  const t = h('textarea', { rows: 3, required, maxlength: 500 });
+function ask(title, label, verb, required, fn, value = '') {
+  const t = h('textarea', { rows: 3, required, maxlength: 500, value });
   const d = dialog(title, h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await fn(t.value); d.close(); }); } },
     h('label', { class: 'field' }, h('span', {}, label), t), h('footer', {}, btn(verb, null, { type: 'submit', cls: 'main' }))));
 }
