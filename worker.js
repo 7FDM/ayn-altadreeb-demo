@@ -21,8 +21,8 @@ function clearDisk() {
   for (const p of [DB, DB + '-wal', DB + '-shm']) if (py.FS.analyzePath(p).exists) py.FS.unlink(p);
   if (py.FS.analyzePath(FILES).exists) for (const n of names()) py.FS.unlink(`${FILES}/${n}`);
 }
-/* يضع المحفوظ مكان ما في الذاكرة. الدخول خاص بكل نافذة، فلا يُستعاد من المحفوظ */
-async function restore() {
+/* يضع المحفوظ مكان ما في الذاكرة. عند الفتح يُستعاد دخول من اختار البقاء داخلًا، وبعدها يبقى دخول كل نافذة لها */
+async function restore(opening) {
   const all = store.transaction('data').objectStore('data'), [keys, values] = await Promise.all([done(all.getAllKeys()), done(all.getAll())]);
   const saved = new Map(keys.map((k, i) => [k, values[i]]));
   const mine = web.get('keep_sessions')();
@@ -31,7 +31,7 @@ async function restore() {
   py.FS.writeFile(DB, saved.get('db'));
   known = new Set();
   for (const [k, v] of saved) if (k.startsWith('file/')) { py.FS.writeFile(`${FILES}/${k.slice(5)}`, v); known.add(k.slice(5)); }
-  web.get('put_sessions')(mine);
+  if (opening) py.runPython('ayn_web.resume()'); else web.get('put_sessions')(mine);
   rev = saved.get('rev');
 }
 async function save() {
@@ -83,7 +83,7 @@ const ready = (async () => {
   await alone(async () => {
     let saved = false;
     try { store = await openStore(); saved = !!await read('rev'); } catch (e) { store = null; warn(UNSAVED, e); }
-    if (saved) try { await restore(); return start(false); } catch (e) { store = null; clearDisk(); warn(UNREADABLE, e); }
+    if (saved) try { await restore(true); return start(false); } catch (e) { store = null; clearDisk(); warn(UNREADABLE, e); }
     start(true);
   });
   return py.runPython('ayn_web.handle');

@@ -42,7 +42,7 @@ function gate(mode) {
     if (b) b.disabled = true;
     try {
       if (mode === 'setup') await api('POST', 'setup', { username: v.username, name: v.name, password: v.new });
-      else if (mode === 'login') await api('POST', 'login', { username: v.username, password: v.password });
+      else if (mode === 'login') await api('POST', 'login', { username: v.username, password: v.password, remember: !!v.remember });
       else await api('POST', 'password', { old: v.password, new: v.new });
       await boot();
     } catch (x) { err.textContent = x.message; } finally { if (b) b.disabled = false; }
@@ -50,6 +50,7 @@ function gate(mode) {
     mode === 'setup' && input('الاسم والرتبة', 'name'),
     mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: true }),
     mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
+    mode === 'login' && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'remember', checked: true }), 'أبقني داخلًا على هذا الجهاز 30 يومًا'),
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
     err, btn(T[2], null, { type: 'submit', cls: 'main' }), mode === 'login' && installBtn('btn'));
   $('#app').replaceChildren(h('div', { class: 'gate' }, h('div', { class: 'pic' }, brandLogo(), B.unit && h('p', {}, B.unit), h('h1', {}, B.name),
@@ -233,12 +234,15 @@ async function usersPage() {
     const box = permsBox(u ? u.perms : of(role.value), () => note()), back = btn('إرجاع صلاحيات الدور', () => { box.set(of(role.value)); note(); }, { icon: 'back', cls: 'small' });
     const more = h('details', { class: 'full', open: !!open }, h('summary', {}, 'تخصيص الصلاحيات'), box.el, back);
     note();
+    const pwBox = () => input(u ? 'كلمة المرور الجديدة' : 'كلمة المرور', 'password', 'password', { minlength: 10, autocomplete: 'new-password', help: '10 أحرف على الأقل، فيها حروف وأرقام' });
+    /* لا توضع الخانة إلا بطلب، حتى لا يملأها المتصفح وحده فتتغير كلمة المرور عند حفظ تعديل آخر */
+    const renew = h('div', { class: 'field full' }, btn('تغيير كلمة المرور', () => { const x = pwBox(); renew.replaceWith(x, mustBox); x.querySelector('input').focus(); }, { icon: 'key', cls: 'small' }));
     const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
       const v = { ...formOf(f), role: role.value, active: active.checked, must_change: must.checked, perms: box.get() };
       await (u ? put(u, v) : api('POST', 'users', v)); d.close(); toast(u ? 'حُفظ الحساب' : `أُنشئ حساب ${v.username}`); if (own) return boot(); route();
     }); } }, h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name, maxlength: 120 }), input('اسم المستخدم', 'username', 'text', { value: u?.username, dir: 'ltr', autocomplete: 'off', maxlength: 40, help: 'يدخل به، دون مسافات' }),
       h('label', { class: 'field full' }, h('span', {}, 'الدور'), role, about),
-      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'password', { required: !u, minlength: 10, autocomplete: 'new-password', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox, more), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+      u ? renew : [pwBox(), mustBox], u && !own && activeBox, more), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
     const d = dialog(u ? `تعديل حساب ${u.name}` : 'إنشاء حساب', f, { wide: true });
     if (open) more.scrollIntoView({ block: 'nearest' });
   };
