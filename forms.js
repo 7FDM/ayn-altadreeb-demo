@@ -92,9 +92,9 @@ function control(f, v, ro, data) {
   return h('input', { ...base, type: f.type === 'int' ? 'number' : f.type, inputmode: f.type === 'int' ? 'numeric' : null, min: f.min, max: f.max, maxlength: f.type === 'text' ? 200 : null, value: v ?? '' });
 }
 function openRecord(sec, r, preset = {}, locked = false) {
-  const lead = App.schema.can.lead, sug = sec.key === 'suggestions', ro = locked || !sec.can_write || (sug && r), data = r ? r.data : preset, boxes = {};
+  const { review, delall } = App.schema.can, sug = sec.key === 'suggestions', ro = locked || !(r ? sec.can_edit : sec.can_add) || (sug && r), data = r ? r.data : preset, boxes = {};
   const fields = sec.fields.filter(f => !f.review || r).map(f => {
-    const off = f.review ? !lead : ro, name = f.label + (f.req || off ? '' : ' (اختياري)');
+    const off = f.review ? !review : ro || f.locked, name = f.label + (f.req || off ? '' : ' (اختياري)');
     const box = ['rate', 'time'].includes(f.type) ? h('fieldset', { class: 'field' }, h('legend', {}, name), control(f, data[f.key], off, data)) : h('label', { class: 'field' + (f.type === 'long' ? ' full' : '') }, h('span', {}, name), control(f, data[f.key], off, data));
     if (f.help) box.append(h('small', {}, f.help));
     return boxes[f.key] = box;
@@ -103,9 +103,9 @@ function openRecord(sec, r, preset = {}, locked = false) {
   const picker = h('input', { type: 'file', multiple: true, accept: '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.ppt,.pptx' });
   const anon = h('input', { type: 'checkbox', onchange: () => { att.hidden = anon.checked; picker.value = ''; } });
   const att = h('div', { class: 'field full' }, h('span', {}, 'المرفقات'), r?.files.length ? h('ul', { class: 'files' }, r.files.map(f => h('li', {}, icon('clip'), h('a', { href: '#', onclick: e => { e.preventDefault(); act(e, () => Demo.save('files/' + f.id, f.name)); } }, f.name), h('span', { class: 'soft' }, `${Math.ceil(f.size / 1024)} ك.ب`),
-    !ro && (lead || r.mine) && btn('حذف', e => { if (confirm(`حذف المرفق «${f.name}»؟`)) act(e, async () => { await api('DELETE', 'files/' + f.id); d.close(); toast('حُذف المرفق'); refresh(); }); }, { cls: 'ghost small' })))) : ro && h('p', { class: 'soft' }, 'لا توجد مرفقات'),
+    !ro && (delall || r.mine) && btn('حذف', e => { if (confirm(`حذف المرفق «${f.name}»؟`)) act(e, async () => { await api('DELETE', 'files/' + f.id); d.close(); toast('حُذف المرفق'); refresh(); }); }, { cls: 'ghost small' })))) : ro && h('p', { class: 'soft' }, 'لا توجد مرفقات'),
     !ro && [picker, h('small', {}, 'PDF أو صور أو Word أو Excel أو PowerPoint، حتى 10 ميجابايت للملف')]);
-  const canSave = !ro || (sug && lead && r);
+  const canSave = !ro || (sug && review && r);
   const form = h('form', { onchange: sync, onsubmit: e => {
     e.preventDefault();
     act(e, async () => {
@@ -124,11 +124,11 @@ function openRecord(sec, r, preset = {}, locked = false) {
       for (const f of picker.files) try { await api('POST', 'files/' + id, f, { 'X-Filename': encodeURIComponent(f.name) }); } catch (x) { failed = `حُفظ السجل، لكن لم يُرفع «${f.name}»: ${x.message}`; }
       d.close(); failed ? toast(failed, true) : toast(sug && !r ? 'وصل اقتراحك إلى هيئة السيطرة' : 'حُفظ السجل'); refresh();
     });
-  } }, h('div', { class: 'form' }, h('label', { class: 'field' }, h('span', {}, 'التاريخ'), h('input', { type: 'date', name: '_date', required: true, disabled: ro, value: r?.date || preset._date || today() })), fields,
+  } }, h('div', { class: 'form' }, h('label', { class: 'field' }, h('span', {}, 'التاريخ'), h('input', { type: 'date', name: '_date', required: true, disabled: ro || (r && !sec.can_add), value: r?.date || preset._date || today() })), fields,
       sug && !r && h('label', { class: 'check full' }, anon, 'إرسال بدون اسمي (لن يظهر في قائمتك بعد الإرسال)'), att),
     r && h('p', { class: 'soft' }, `أضافه ${r.author}، ${stamp(r.created_at)}`),
     (canSave || r) && h('footer', {}, canSave && btn(r ? 'حفظ التعديل' : 'حفظ', null, { type: 'submit', cls: 'main' }),
-      r && !locked && sec.can_write && (lead || r.mine) && btn('حذف السجل', e => { if (confirm('حذف هذا السجل من التقارير والإحصائيات؟')) act(e, async () => { await api('DELETE', 'records/' + r.id); d.close(); toast('حُذف السجل'); refresh(); }); }, { cls: 'danger' })));
+      r && !locked && sec.can_del && (delall || r.mine) && btn('حذف السجل', e => { if (confirm('حذف هذا السجل من التقارير والإحصائيات؟')) act(e, async () => { await api('DELETE', 'records/' + r.id); d.close(); toast('حُذف السجل'); refresh(); }); }, { cls: 'danger' })));
   const d = dialog(r ? sec.one : `إضافة ${sec.one}`, form, { wide: true });
   sync();
   return d;
@@ -152,7 +152,7 @@ async function sectionPage(sec) {
   const st = STATE.range[sec.key] ||= { from: addDays(today(), -30), to: today(), pick: '', q: '' };
   const recs = await api('GET', `records/${sec.key}?from=${st.from}&to=${st.to}`);
   const cols = sec.fields.filter(f => f.list), pf = sec.fields.find(f => f.key === FILTER[sec.key]), info = h('p', { class: 'soft' }), body = h('tbody');
-  const empty = h('p', { class: 'empty' }, sec.can_write ? 'لا توجد سجلات في هذه الفترة. أضف أول سجل أو غيّر التاريخ.' : 'لا توجد سجلات في هذه الفترة.');
+  const empty = h('p', { class: 'empty' }, sec.can_add ? 'لا توجد سجلات في هذه الفترة. أضف أول سجل أو غيّر التاريخ.' : 'لا توجد سجلات في هذه الفترة.');
   const draw = () => {
     const rows = recs.filter(r => (!st.pick || r.data[pf.key] === st.pick) && (!st.q || JSON.stringify([Object.values(r.data), r.student, r.author]).includes(st.q)));
     info.textContent = `عدد السجلات: ${rows.length}`; empty.hidden = rows.length > 0;
@@ -163,9 +163,9 @@ async function sectionPage(sec) {
   const pickOpts = [...new Set([...(pf.options || App.schema.schedule.map(x => x[0])), ...recs.map(r => r.data[pf.key]).filter(Boolean)])];
   draw();
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, sec.label), h('p', {}, sec.hint)),
-    App.schema.can.reports && btn('تصدير', e => act(e, () => Demo.save(`export/${sec.key}?from=${st.from}&to=${st.to}`, `${sec.label}.csv`)), { icon: 'down', title: 'تصدير إلى Excel' }),
-    COPY[sec.key] && sec.can_write && btn('نفس أمس', e => act(e, () => sameAsYesterday(sec)), { icon: 'repeat' }),
-    sec.can_write && btn(`إضافة ${sec.one}`, () => openRecord(sec, null), { icon: 'plus', cls: 'main' })),
+    App.schema.can.export && btn('تصدير', e => act(e, () => Demo.save(`export/${sec.key}?from=${st.from}&to=${st.to}`, `${sec.label}.csv`)), { icon: 'down', title: 'تصدير إلى Excel' }),
+    COPY[sec.key] && sec.can_add && btn('نفس أمس', e => act(e, () => sameAsYesterday(sec)), { icon: 'repeat' }),
+    sec.can_add && btn(`إضافة ${sec.one}`, () => openRecord(sec, null), { icon: 'plus', cls: 'main' })),
   h('section', {}, h('div', { class: 'filters' }, h('label', {}, 'من', dt('from')), h('label', {}, 'إلى', dt('to')),
     h('label', {}, pf.label, h('select', { onchange: e => { st.pick = e.target.value; draw(); } }, h('option', { value: '' }, 'الكل'), pickOpts.map(o => h('option', { value: o, selected: o === st.pick }, o)))),
     h('label', {}, 'بحث', h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value; draw(); } })), info),

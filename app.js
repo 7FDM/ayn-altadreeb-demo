@@ -74,15 +74,11 @@ const PAGES = { day: dayPage, daily: dailyPage, week: weekPage, breakstats: brea
 const PAGE_ICONS = { day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
 function allowed(r) {
-  const { sections, can } = App.schema, role = App.user.role;
+  const { sections, can } = App.schema;
   if (r.startsWith('s/')) return can.browse && !!sections[r.slice(2)];
   if (r === 'help') return true;
-  if (r === 'alerts') return can.browse && role !== 'student';
   if (['settings', 'users', 'audit'].includes(r)) return can.admin;
-  if (r === 'schedule') return can.schedule;
-  if (r === 'day' || r === 'week') return can[r];
-  if (r === 'daily') return can.day;
-  return !!PAGES[r] && can.reports;
+  return !!PAGES[r] && !!can[r];
 }
 const doors = () => DOORS.map(([k, l, ic, items]) => [k, l, ic, items.filter(allowed)]).filter(d => d[3].length);
 
@@ -108,7 +104,7 @@ function shell() {
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
     h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
   $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, h('img', { src: B.logo || 'icon.svg', alt: '' }), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
-      App.schema.can.browse && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
+      App.schema.can.search && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
@@ -116,10 +112,10 @@ function shell() {
 }
 async function route() {
   if (!App.schema) return;
-  const home = allowed('day') ? 'day' : 's/' + Object.keys(App.schema.sections)[0];
+  const home = allowed('day') ? 'day' : doors()[0]?.[3][0] || 'help';
   let r = location.hash.slice(2) || home;
   const person = /^student\/(\d+)$/.exec(r);
-  if (person ? !App.schema.can.reports : !allowed(r)) r = home;
+  if (person ? !App.schema.can.students : !allowed(r)) r = home;
   const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
   document.querySelectorAll('.fly a').forEach(a => a.getAttribute('href') === '#/' + base ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('.knob').forEach(a => door && a.dataset.door === door[0] ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
@@ -151,7 +147,7 @@ addEventListener('hashchange', route);
 
 /* ---------- البحث في كل شيء ---------- */
 function searchBox() {
-  if ($('dialog') || !App.schema.can.browse) return;
+  if ($('dialog') || !App.schema.can.search) return;
   const out = h('div', { class: 'found' }), q = h('input', { type: 'search', placeholder: 'رقم طالب، اسم، عنوان محاضرة، إصابة', 'aria-label': 'بحث', autofocus: true });
   let timer, seq = 0;
   const run = async () => {
@@ -193,33 +189,64 @@ const refresh = async () => { App.version = (await api('GET', 'version')).v; awa
 /* ملخص الصلاحيات كما يطبقه الخادم، حتى يعرف المدير ما يفتحه كل دور قبل أن يمنحه */
 function accessTable() {
   const td = (l, v) => h('td', { 'data-l': l }, v), list = x => x.length === Object.keys(App.schema.sections).length ? 'كل الأقسام' : x.join('، ');
-  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير', 'جدول النوبات'].map(x => h('th', {}, x)))),
-    h('tbody', {}, App.schema.access.map(r => h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', r.only ? 'التقارير فقط' : list(r.read)), td('يسجل في', list(r.write) || 'لا شيء'), td('التقارير', [r.day && 'اليومي', r.week && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'), td('جدول النوبات', r.schedule ? 'يعدله' : 'لا يعدله'))))));
+  return h('section', {}, h('h2', {}, 'ماذا يرى كل دور؟'), h('p', { class: 'soft gap' }, 'هذه البداية لكل دور. ولك أن تزيد أو تنقص لأي حساب من زر «الصلاحيات».'), h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الدور', 'يطّلع على', 'يسجل في', 'التقارير', 'جدول النوبات'].map(x => h('th', {}, x)))),
+    h('tbody', {}, App.schema.access.map(r => { const has = k => r.perms.includes(k); return h('tr', {}, td('الدور', h('b', {}, r.label)), td('يطّلع على', has('browse') ? list(r.read) : 'التقارير فقط'), td('يسجل في', list(r.write) || 'لا شيء'), td('التقارير', [has('day') && 'اليومي', has('week') && 'الأسبوعي'].filter(Boolean).join(' و') || 'لا شيء'), td('جدول النوبات', has('schedule') ? 'يعدله' : 'لا يعدله')); }))));
 }
 /* ---------- إدارة الحسابات: لمدير النظام وحده ---------- */
+/* مربعات صلاحيات حساب واحد. اختيار صلاحية يختار ما تحتاجه، وإزالتها تزيل ما يعتمد عليها */
+function permsBox(start, onchange) {
+  const { perms, needs, labels, modes, fields } = App.schema, boxes = {}, counts = {}, on = k => !!boxes[k]?.checked, fs = k => fields[k].map(([f]) => `field.${k}.${f}`), writes = k => on('add.' + k) || on('edit.' + k);
+  const flip = (k, v) => { if (!boxes[k]) return; boxes[k].checked = v; if (v) (needs[k] || []).filter(x => !on(x)).forEach(x => flip(x, true)); else Object.keys(needs).filter(x => needs[x].includes(k) && on(x)).forEach(x => flip(x, false)); };
+  const tally = () => Object.keys(labels).forEach(k => { const n = fs(k).filter(on).length; counts[k].textContent = !writes(k) ? 'لا يسجل' : n === fs(k).length ? 'كل الخانات' : `${n} من ${fs(k).length}`; });
+  /* من يضيف أو يعدل يحتاج خانة يكتب فيها، ومن له خانة يحتاج أن يعدل */
+  const picked = (k, v) => {
+    flip(k, v);
+    const [m, s] = k.split('.');
+    if (m === 'field') { if (v && !writes(s)) flip(boxes['edit.' + s] ? 'edit.' + s : 'add.' + s, true); if (!fs(s).some(on)) ['add', 'edit'].forEach(x => flip(`${x}.${s}`, false)); }
+    else if (s && v && ['add', 'edit'].includes(m) && fs(s).filter(on).length <= (needs[k] || []).length - 1) fs(s).forEach(x => flip(x, true));
+    if (s && !writes(s)) fs(s).forEach(x => flip(x, false));
+    tally(); onchange();
+  };
+  const box = (k, label) => boxes[k] = h('input', { type: 'checkbox', 'aria-label': label, onchange: e => picked(k, e.target.checked) });
+  const rows = Object.entries(labels).map(([k, l]) => {
+    const more = h('tr', { class: 'pf', hidden: true }, h('td', { colspan: modes.length + 2 }, h('div', {}, fields[k].map(([f, t]) => h('label', { class: 'check' }, box(`field.${k}.${f}`, `${l}: يسجل ${t}`), t)))));
+    const open = h('button', { type: 'button', class: 'link', 'aria-expanded': false, 'aria-label': `خانات ${l}`, onclick: () => { more.hidden = !more.hidden; open.setAttribute('aria-expanded', !more.hidden); } }); counts[k] = open;
+    return [h('tr', {}, h('td', {}, l), modes.map(([m, t]) => h('td', {}, m === 'edit' && k === 'suggestions' ? '' : h('label', {}, box(`${m}.${k}`, `${l}: ${t}`)))), h('td', {}, open)), more];
+  });
+  const el = h('div', { class: 'perms' }, h('table', {}, h('thead', {}, h('tr', {}, ['القسم', ...modes.map(m => m[1]), 'ما يسجله'].map(t => h('th', {}, t)))), h('tbody', {}, rows)),
+    h('p', { class: 'soft' }, 'اضغط الكلمة التي تحت «ما يسجله» لتختار الخانات التي يكتبها بنفسه، وبقية الخانات يراها ولا يغيرها. من يطّلع على قسم دون «صفحات الأقسام» يرى سجلاته داخل التقارير فقط.'),
+    [...new Set(perms.map(p => p[1]))].map(g => h('div', {}, h('h3', {}, g), perms.filter(p => p[1] === g).map(([k, , l]) => h('label', { class: 'check' }, box(k, l), l)))));
+  const set = list => { Object.keys(boxes).forEach(k => { boxes[k].checked = list.includes(k); }); tally(); };
+  set(start);
+  return { el, set, get: () => Object.keys(boxes).filter(on) };
+}
 async function usersPage() {
   const all = await api('GET', 'users'), { roles, access } = App.schema, me = App.user.id;
-  const say = k => { const a = access.find(x => x.key === k), rep = [a.day && 'اليومي', a.week && 'الأسبوعي'].filter(Boolean).join(' و'); return [a.only ? 'يطّلع على التقارير فقط ويطبعها' : `يطّلع على: ${a.read.join('، ')}`, a.write.length ? `يسجل في: ${a.write.join('، ')}` : 'لا يسجل شيئًا', !a.only && rep && `يرى التقرير ${rep}`, a.schedule && 'يعدل جدول النوبات'].filter(Boolean).join('. ') + '.'; };
+  const same = (a, b) => a.length === b.length && a.every(k => b.includes(k)), of = k => access.find(a => a.key === k).perms;
   const put = (u, o) => api('PUT', 'users/' + u.id, { name: u.name, username: u.username, role: u.role, active: !!u.active, ...o });
-  const edit = u => {
+  const edit = (u, open) => {
     const own = u?.id === me, tick = (l, on) => { const c = h('input', { type: 'checkbox', checked: on }); return [c, h('label', { class: 'check full' }, c, l)]; };
     const [must, mustBox] = tick('يُطلب منه تغيير كلمة المرور عند أول دخول', !own), [active, activeBox] = tick('الحساب مفعل', u ? !!u.active : true), about = h('small', { class: 'soft' });
-    const role = h('select', { name: 'role', required: true, disabled: own, onchange: () => { about.textContent = say(role.value); } }, Object.entries(roles).map(([k, l]) => h('option', { value: k, selected: k === (u?.role || 'officer') }, l)));
-    about.textContent = say(role.value);
+    const note = () => { const full = role.value === 'admin', own = same(box.get(), of(role.value)); more.hidden = full; back.hidden = own; about.textContent = full ? 'كل الصلاحيات، ومنها إدارة الحسابات والإعدادات.' : own ? 'صلاحيات الدور كما هي. افتح «تخصيص الصلاحيات» لتزيد أو تنقص.' : 'صلاحيات مخصصة لهذا الحساب.'; };
+    const role = h('select', { name: 'role', required: true, disabled: own, onchange: () => { box.set(of(role.value)); note(); } }, Object.entries(roles).map(([k, l]) => h('option', { value: k, selected: k === (u?.role || 'officer') }, l)));
+    const box = permsBox(u ? u.perms : of(role.value), () => note()), back = btn('إرجاع صلاحيات الدور', () => { box.set(of(role.value)); note(); }, { icon: 'back', cls: 'small' });
+    const more = h('details', { class: 'full', open: !!open }, h('summary', {}, 'تخصيص الصلاحيات'), box.el, back);
+    note();
     const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
-      const v = { ...formOf(f), role: role.value, active: active.checked, must_change: must.checked };
+      const v = { ...formOf(f), role: role.value, active: active.checked, must_change: must.checked, perms: box.get() };
       await (u ? put(u, v) : api('POST', 'users', v)); d.close(); toast(u ? 'حُفظ الحساب' : `أُنشئ حساب ${v.username}`); if (own) return boot(); route();
     }); } }, h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name, maxlength: 120 }), input('اسم المستخدم', 'username', 'text', { value: u?.username, dir: 'ltr', autocomplete: 'off', maxlength: 40, help: 'يدخل به، دون مسافات' }),
-      h('label', { class: 'field full' }, h('span', {}, 'الصلاحية'), role, about),
-      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'text', { required: !u, minlength: 10, dir: 'ltr', autocomplete: 'off', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
-    const d = dialog(u ? `تعديل حساب ${u.name}` : 'إنشاء حساب', f);
+      h('label', { class: 'field full' }, h('span', {}, 'الدور'), role, about),
+      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'text', { required: !u, minlength: 10, dir: 'ltr', autocomplete: 'off', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox, more), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+    const d = dialog(u ? `تعديل حساب ${u.name}` : 'إنشاء حساب', f, { wide: true });
+    if (open) more.scrollIntoView({ block: 'nearest' });
   };
   const toggle = u => e => act(e, async () => { await put(u, { active: !u.active }); toast(u.active ? `أُوقف حساب ${u.name}` : `فُعّل حساب ${u.name}`); route(); });
   const del = u => e => { if (confirm(`حذف حساب ${u.name}؟ لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.`)) act(e, async () => { await api('DELETE', 'users/' + u.id); toast('حُذف الحساب'); route(); }); };
-  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, FIXED.users), h('p', {}, 'أنشئ حسابًا لكل شخص واختر صلاحيته، وعدّله أو أوقفه أو احذفه متى شئت.')), btn('إنشاء حساب', () => edit(null), { icon: 'plus', cls: 'main' })),
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, FIXED.users), h('p', {}, 'أنشئ حسابًا لكل شخص، واختر دوره، وزد في صلاحياته أو أنقص منها متى شئت.')), btn('إنشاء حساب', () => edit(null), { icon: 'plus', cls: 'main' })),
     App.demo && h('p', { class: 'soft gap' }, 'الحسابات محفوظة في هذا المتصفح فقط، فلا يدخل بها أحد من جهاز آخر.'),
-    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, h('b', {}, u.name)), h('td', { 'data-l': 'اسم المستخدم' }, h('bdi', {}, u.username)), h('td', { 'data-l': 'الصلاحية' }, roles[u.role]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')),
-      h('td', { class: 'go' }, h('div', { class: 'go-b' }, btn('تعديل', () => edit(u), { cls: 'small' }), u.id !== me && [btn(u.active ? 'إيقاف' : 'تفعيل', toggle(u), { cls: 'small' }), btn('حذف', del(u), { cls: 'small danger' })]))))))), accessTable()];
+    h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, h('b', {}, u.name)), h('td', { 'data-l': 'اسم المستخدم' }, h('bdi', {}, u.username)), h('td', { 'data-l': 'الصلاحية' }, roles[u.role], u.custom && [' ', chip('warn', 'مخصصة')]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')),
+      h('td', { class: 'go' }, h('div', { class: 'go-b' }, btn('تعديل', () => edit(u), { cls: 'small' }), u.role !== 'admin' && btn('الصلاحيات', () => edit(u, true), { cls: 'small' }), u.id !== me && [btn(u.active ? 'إيقاف' : 'تفعيل', toggle(u), { cls: 'small' }), btn('حذف', del(u), { cls: 'small danger' })]))))))), accessTable()];
 }
 async function auditPage() {
   const a = await api('GET', 'audit');
@@ -232,13 +259,13 @@ function helpPage() {
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
     has('shifts') && S('أثناء اليوم', `افتح «${pages.day.label}»، وهو أول صفحة بعد الدخول. اضغط «تسجيل» أمام النوبة ليُحفظ الوقت الحالي، أو اكتب وقتها أولًا إن فات.`, 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     Object.values(sections).some(s => s.can_write) && S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
-    can.browse && S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
+    can.search && S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
     can.schedule && S(pages.schedule.label, 'أضف نوبة أو احذفها أو غيّر اسمها ووقتها المقرر وترتيبها، ثم اضغط «حفظ الجدول». التعديل لا يغير السجلات السابقة.'),
     can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', `تقرير النوبات اليومي يجمع نوبات اليوم كلها${has('shifts') ? ': اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت' : ''}.`, 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),
-    can.reports && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
-    can.reports && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
+    can.students && S('مؤشر خطر الإصابة', 'النقاط من 100: استراحة واحدة خلال 60 يومًا 20، واثنتان 40، وثلاث فأكثر 55. تكرار الإصابة نفسها 15. خطة عودة لم تكتمل 10. حِمل عالٍ في آخر 3 أيام 15. راحة ناقصة 15.', 'من 60 أحمر، ومن 30 أصفر، وأقل من ذلك أخضر. الأوزان تقديرية ويجب أن يراجعها المختص، والقرار الطبي للعيادة.'),
+    can.returns && S(pages.returns.label, 'تُفتح خطة العودة تلقائيًا مع كل استراحة: راحة، ثم تمرين خفيف، ثم نصف حصة، ثم حصة كاملة.', 'قسم التدريب يطلب الانتقال، والموافقة من الشؤون الرياضية أو هيئة السيطرة أو المدير. لا يبدأ التمرين قبل انتهاء مدة الاستراحة.'),
     can.roster && S('استيراد الطلاب', 'من باب «الطلاب» اضغط «استيراد من ملف». راجع الأسماء وعدّلها ثم اعتمدها. أفضل نتيجة من جدول فيه: الرقم العسكري، الاسم، السرية، الفصيل. الصفحات الممسوحة ضوئيًا لا تُقرأ.'),
-    can.lead && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
+    can.approve && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
     S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
     S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح. بعد أول فتح تعمل دون إنترنت.'))];
