@@ -24,7 +24,7 @@ function printDialog(key, week) {
   const d = dialog('تجهيز الطباعة', form, { wide: true });
 }
 
-const banner = (title, period, tag) => h('div', { class: 'pr-h' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h1', {}, title), h('b', {}, period)), h('i', {}, tag));
+const banner = (title, period, tag) => h('div', { class: 'pr-h' }, h('img', { src: 'print-logo.png', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h1', {}, title), h('b', {}, period)), h('i', {}, tag));
 const signBox = () => h('div', { class: 'pr-s' }, signers().map(s => h('div', {}, h('b', {}, s.title), h('span', {}, [s.rank, s.name].filter(Boolean).join(' ')), h('i'))));
 const paper = (head, ...body) => h('div', { class: 'ponly pr' }, head, body, signBox());
 const cards = list => h('div', { class: 'pr-c' }, list.filter(Boolean).map(([v, label, small, hot]) => h('div', { class: hot ? 'hot' : '' }, h('b', {}, arabic(v)), h('span', {}, label), small && h('small', {}, arabic(small)))));
