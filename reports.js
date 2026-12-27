@@ -47,7 +47,7 @@ async function dayPage() {
     h('div', { class: 'stepper noprint' }, btn('', () => go(addDays(d.date, -1)), { icon: 'prev', title: 'اليوم السابق' }), h('input', { type: 'date', 'aria-label': 'التاريخ', value: d.date, onchange: e => { if (e.target.value) { e.target.blur(); go(e.target.value); } } }), btn('', () => go(addDays(d.date, 1)), { icon: 'next', title: 'اليوم التالي' }), d.date !== today() && btn('اليوم', () => go(today()))),
     btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
     can.lead && (d.approval ? btn('إلغاء الاعتماد', () => ask('إلغاء اعتماد الإيجاز', 'سبب الإلغاء (يُحفظ في سجل التدقيق)', 'إلغاء الاعتماد', true, async note => { await api('POST', 'unapprove', { date: d.date, note }); toast('أُلغي الاعتماد'); refresh(); }), { cls: 'noprint' })
-      : d.date <= today() && btn('اعتماد الإيجاز', () => ask('اعتماد إيجاز اليوم', `بعد الاعتماد تُقفل سجلات اليوم ولا تُعدل.${d.missing.length ? ` أقسام لم تُسجل: ${d.missing.map(k => sections[k].label).join('، ')}.` : ''} ملاحظة (اختياري)`, 'اعتماد الإيجاز', false, async note => { await api('POST', 'approve', { date: d.date, note }); toast('اعتُمد الإيجاز'); refresh(); }), { icon: 'lock', cls: 'main noprint' }))),
+      : d.date <= today() && btn('اعتماد الإيجاز', () => ask('اعتماد إيجاز اليوم', `بعد الاعتماد تُقفل سجلات اليوم ولا تُعدل.${d.missing.length ? ` أقسام لم تُسجل: ${d.missing.map(k => App.schema.labels[k]).join('، ')}.` : ''} ملاحظة (اختياري)`, 'اعتماد الإيجاز', false, async note => { await api('POST', 'approve', { date: d.date, note }); toast('اعتُمد الإيجاز'); refresh(); }), { icon: 'lock', cls: 'main noprint' }))),
   d.approval && h('div', { class: 'seal' }, icon('lock'), h('span', {}, `اعتمده ${d.approval.by}، ${stamp(d.approval.at)}. السجلات مقفلة.${d.approval.note ? ' ' + d.approval.note : ''}`)),
   dayStrip(d),
   h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.roster && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات وترتيبها')), h('table', { class: 'nobat' }, h('tbody', {}, d.schedule.map(row), extra.map(r => row([r.data.type, r.data.planned || '']))))),
@@ -59,7 +59,9 @@ async function dayPage() {
     const v = ix.length ? Math.round(ix.reduce((a, b) => a + b) / ix.length) : null, g = grade(v), opt = ['breaks', 'suggestions'].includes(s.key);
     return h('div', { class: 'sum' }, h('span', { class: 'nm' }, icon(s.icon), s.label), h('span', { class: 'gr' }, v != null ? chip(g[0], `${v} ${g[1]}`) : opt || rs.length ? '' : chip('', 'لم يُسجل')), h('span', { class: 'tx' }, rs.length ? describe(s.key, rs) : h('span', { class: 'soft' }, opt ? 'لا جديد اليوم.' : 'لا توجد سجلات لهذا اليوم.')),
       s.can_write && s.key !== 'shifts' && !(d.approval && s.key !== 'suggestions') ? btn('إضافة', () => openRecord(s, null, { _date: d.date }), { icon: 'plus', cls: 'small noprint', title: `إضافة ${s.one}` }) : h('span'));
-  })), signs('معد الإيجاز', 'هيئة السيطرة')];
+  }),
+  /* أقسام لا يفتح هذا الدور سجلاتها: يظهر مستواها فقط */
+  d.indexes.filter(i => !sections[i.key === 'march' ? 'sports' : i.key]).map(i => { const g = grade(i.value); return h('div', { class: 'sum' }, h('span', { class: 'nm' }, i.label), h('span', { class: 'gr' }, i.value != null ? chip(g[0], `${i.value} ${g[1]}`) : chip('', 'لم يُسجل')), h('span', { class: 'tx soft' }, 'المستوى فقط، والسجلات لدى القسم المختص.')); })), signs('معد الإيجاز', 'هيئة السيطرة')];
 }
 const printHead = () => h('div', { class: 'ph' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, App.brand.unit && h('b', {}, App.brand.unit), h('span', {}, App.brand.name)));
 const signs = (...x) => h('div', { class: 'signs' }, x.map(t => h('div', {}, t)));
@@ -106,7 +108,7 @@ async function weekPage() {
   return [h('div', { class: 'head noprint' }, h('div', {}, h('h1', {}, pages.week.label)), h('div', { class: 'stepper' }, btn('', () => go(addDays(w.start, -7)), { icon: 'prev', title: 'الأسبوع السابق' }), btn('هذا الأسبوع', () => go(today())), btn('', () => go(addDays(w.start, 7)), { icon: 'next', title: 'الأسبوع التالي' })), can.lead && btn('ترتيب التقرير', arrangeWeek, { icon: 'grip' }), btn('طباعة', () => print(), { icon: 'print' })),
   h('section', { class: 'cover' }, h('div', { class: 'who' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h2', {}, pages.week.label), h('p', {}, `${longDate(w.start)} إلى ${longDate(w.end)}`))),
     gauge(cur, 'المؤشر العام'), h('dl', {}, [['عن الأسبوع السابق', delta(cur, prev)], ['استراحات جديدة', w.breaks.count], ['أيام تدريب مفقودة', w.breaks.lost], ['أيام معتمدة', `${w.approved} من 7`]].map(([l, v]) => h('div', {}, h('dt', {}, l), h('dd', {}, v))))),
-  h('div', { class: 'blocks' }, weekly.order.filter(k => !weekly.hidden.includes(k)).map(k => B[k]())), signs('معد التقرير', 'هيئة السيطرة')];
+  h('div', { class: 'blocks' }, weekly.order.filter(k => !weekly.hidden.includes(k) && (k !== 'lectures' || sections.lectures)).map(k => B[k]())), signs('معد التقرير', 'هيئة السيطرة')];
 }
 const optionsOf = (s, f) => App.schema.sections[s].fields.find(x => x.key === f).options;
 

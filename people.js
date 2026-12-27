@@ -98,7 +98,7 @@ async function studentPage(id) {
 
 /* ---------- العودة للتدريب ---------- */
 function planCard(p, solo) {
-  const stages = App.schema.stages, sup = App.schema.can.supervise, train = App.user.role === 'training';
+  const stages = App.schema.stages, sup = App.schema.can.supervise, train = App.schema.can.request;
   const go = (action, note) => api('POST', 'returns/' + p.record_id, { action, note, stage: p.stage }).then(() => { toast({ approve: `انتقل ${p.name} إلى ${stages[p.stage + 1]}`, request: 'أُرسل الطلب إلى المشرف', back: `أُعيد ${p.name} إلى ${stages[p.stage - 1]}`, refuse: 'رُفض الطلب' }[action]); refresh(); });
   return h('div', { class: 'plan' + (p.requested_by ? ' asked' : '') }, !solo && h('div', {}, h('a', { class: 'link', href: '#/student/' + p.student_id }, p.name), h('span', { class: 'soft' }, ` ${p.number}`)), h('p', {}, p.injury),
     h('ol', { class: 'steps', 'aria-label': `المرحلة ${stages[p.stage]}` }, stages.map((x, i) => h('li', { class: i < p.stage ? 'done' : i === p.stage ? 'cur' : '' }, x))),
