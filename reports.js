@@ -177,7 +177,7 @@ function arrangeWeek() {
     h('p', { class: 'soft gap' }, 'اسحب الأجزاء لترتيبها، وألغِ تحديد ما لا تريد ظهوره. الترتيب يظهر لكل من يفتح التقرير.'), box, h('footer', {}, btn('حفظ الترتيب', null, { type: 'submit', cls: 'main' }))));
 }
 async function weekPage() {
-  const w = await api('GET', 'week?start=' + STATE.week), go = n => { STATE.week = n; route(); }, { can, pages, sections, weekly } = App.schema;
+  const w = await api('GET', 'week?start=' + STATE.week), extras = await weekExtras(w), go = n => { STATE.week = n; route(); }, { can, pages, sections, weekly } = App.schema;
   const cur = w.overall.at(-1), prev = w.overall.at(-2), days = w.daily.map(d => dayName(d.date)), lbl = s => `${dayName(s)} ${shortDate(s)}`;
   const trendRows = w.weeks.map((d, i) => ({ label: shortDate(d), value: w.overall[i], tip: `أسبوع ${shortDate(d)}: ${w.overall[i] ?? 'لا بيانات'}` })), brk = w.weeks.map((d, i) => ({ label: shortDate(d), value: w.breaks.trend[i], tip: `أسبوع ${shortDate(d)}: ${w.breaks.trend[i]}` }));
   const B = {
@@ -191,7 +191,7 @@ async function weekPage() {
     lectures: () => h('section', {}, h('h2', {}, `${sections.lectures.label} وأثرها`), w.lectures.length ? stackTable(['المحاضرة', 'ألقاها', 'الأثر', 'الاختبار'], w.lectures.map(l => h('tr', {}, cell('المحاضرة', l.title), cell('ألقاها', l.lecturer), cell('الأثر', RATES[l.impact - 1]), cell('الاختبار', l.before != null && l.after != null ? `من ${l.before}% إلى ${l.after}%` : 'لم يُجر')))) : h('p', { class: 'empty' }, 'لا توجد محاضرات في هذا الأسبوع.'), h('p', { class: 'soft' }, `اقتراحات الأسبوع: ${w.suggestions.count}، اعتُمد أو نُفذ منها ${w.suggestions.done}.`)),
   };
   return [h('div', { class: 'head noprint' }, h('div', {}, h('h1', {}, pages.week.label)), h('div', { class: 'stepper' }, btn('', () => go(addDays(w.start, -7)), { icon: 'prev', title: 'الأسبوع السابق' }), btn('هذا الأسبوع', () => go(today())), btn('', () => go(addDays(w.start, 7)), { icon: 'next', title: 'الأسبوع التالي' })), can.lead && btn('ترتيب التقرير', arrangeWeek, { icon: 'grip' }), btn('طباعة', () => printDialog('w' + w.start, true), { icon: 'print' })),
-  weekPaper(w), h('section', { class: 'cover noprint' }, h('div', { class: 'who' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h2', {}, pages.week.label), h('p', {}, `${longDate(w.start)} إلى ${longDate(w.end)}`))),
+  weekPaper(w, extras), h('section', { class: 'cover noprint' }, h('div', { class: 'who' }, h('img', { src: App.brand.logo || 'icon.svg', alt: '' }), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h2', {}, pages.week.label), h('p', {}, `${longDate(w.start)} إلى ${longDate(w.end)}`))),
     h('button', { type: 'button', class: 'gauge-b', 'aria-label': `المؤشر العام: ${cur ?? 'لا بيانات'}. عرض أساس الحساب`, onclick: () => whyOverall(w) }, gauge(cur, 'المؤشر العام')), h('dl', {}, [['عن الأسبوع السابق', delta(cur, prev)], ['استراحات جديدة', w.breaks.count], ['أيام تدريب مفقودة', w.breaks.lost], ['أيام معتمدة', `${w.approved} من 7`]].map(([l, v]) => h('div', {}, h('dt', {}, l), h('dd', {}, v))))),
   h('div', { class: 'blocks noprint' }, weekly.order.filter(k => !weekly.hidden.includes(k) && (k !== 'lectures' || sections.lectures)).map(k => B[k]()))];
 }
