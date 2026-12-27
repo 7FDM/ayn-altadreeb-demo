@@ -48,18 +48,19 @@ async function dayPage() {
     const t = r.data.notes, edit = open && S.can_edit && noted;
     return (t || edit) && under(t && h('p', {}, h('b', {}, 'ملاحظة: '), t), edit && h('button', { type: 'button', class: 'link noprint', onclick: () => ask(`ملاحظة ${name}`, 'ما حصل أثناء النوبة', 'حفظ الملاحظة', false, async v => { await api('PUT', 'records/' + r.id, { date: r.date, version: r.version, data: { ...r.data, notes: v } }); toast(`حُفظت ملاحظة ${name}`); refresh(); }, t || '') }, t ? 'تعديل الملاحظة' : 'إضافة ملاحظة'));
   };
-  const row = ([name, planned]) => {
-    const r = d.records.find(x => x.section === 'shifts' && x.data.type === name), s = shiftState(r);
+  /* fresh: سطر فارغ يكتب المستخدم اسم نوبته */
+  const row = ([name, planned], fresh) => {
+    const r = !fresh && d.records.find(x => x.section === 'shifts' && x.data.type === name), s = shiftState(r);
     const head = h('td', { class: 'nm' }, h('i', { class: 'dot ' + s[2] }), h('span', {}, h('b', {}, name), h('small', {}, planned && `المقرر ${planned}`)));
     if (r) return [h('tr', {}, head, h('td', { class: 'tm' }, h('b', {}, r.data.actual)), h('td', { class: 'st' }, chip(s[0], s[1])), h('td', { class: 'go noprint' }, btn(!open || !S.can_edit ? 'عرض' : r.data.discipline || r.data.done === 'لم تُنفذ' ? 'تعديل' : 'إكمال التقييم', () => openRecord(S, r, {}, !!d.approval), { cls: 'small' }))), noteOf(r, name)];
     if (!open || !S.can_add) return h('tr', {}, head, h('td', { class: 'tm' }), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go' }));
-    const key = `${d.date}|${name}`, old = drafts[key] || {}, t = timePicker('', old.time, { label: `وقت ${name}`, planned }), v = () => t.querySelector('input');
+    const key = `${d.date}|${name}`, old = drafts[key] || {}, t = timePicker('', old.time, { label: `وقت ${name}`, planned }), nm = fresh && h('input', { type: 'text', maxlength: 60, 'aria-label': 'اسم النوبة الإضافية', placeholder: 'اسم النوبة', value: old.name || '' }), called = () => nm ? nm.value.trim() : name, v = () => t.querySelector('input');
     const n = noted && h('textarea', { rows: 1, maxlength: 500, 'aria-label': `ملاحظة ${name}`, placeholder: 'ملاحظة: ما حصل أثناء النوبة (اختياري)', value: old.note || '' });
     /* المسودة تبقى حين تُحدث الصفحة بعد تسجيل نوبة أخرى */
-    const keep = () => { const x = { time: v().value, note: n ? n.value : '' }, any = x.time || x.note; if (any) { drafts[key] = x; t.dataset.dirty = '1'; } else { delete drafts[key]; delete t.dataset.dirty; } };
-    t.addEventListener('input', keep); if (n) n.addEventListener('input', keep); keep();
-    return [h('tr', {}, head, h('td', { class: 'tm' }, t), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go noprint' },
-      btn('تسجيل', e => act(e, async () => { if (!v().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().checkValidity()) { v().focus(); throw new Error(`اكتب وقت «${name}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: name, planned, actual: v().value, ...(n && n.value.trim() ? { notes: n.value.trim() } : {}) } }); delete drafts[key]; toast(`سُجلت نوبة ${name}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` }))), n && under(n)];
+    const keep = () => { const x = { time: v().value, note: n ? n.value : '', name: nm ? nm.value : '' }, any = x.time || x.note || x.name; if (any) { drafts[key] = x; t.dataset.dirty = '1'; } else { delete drafts[key]; delete t.dataset.dirty; } };
+    t.addEventListener('input', keep); [n, nm].forEach(x => x && x.addEventListener('input', keep)); keep();
+    return [h('tr', {}, nm ? h('td', { class: 'nm' }, nm) : head, h('td', { class: 'tm' }, t), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go noprint' },
+      btn('تسجيل', e => act(e, async () => { if (!called()) { nm.focus(); throw new Error('اكتب اسم النوبة أولًا'); } if (!v().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().checkValidity()) { v().focus(); throw new Error(`اكتب وقت «${called()}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: called(), ...(planned ? { planned } : {}), actual: v().value, ...(n && n.value.trim() ? { notes: n.value.trim() } : {}) } }); delete drafts[key]; toast(`سُجلت نوبة ${called()}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` }))), n && under(n)];
   };
   const extra = d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)), rest = new Set(d.on_break.map(b => b.number)).size;
   return [dayPaper(d, dayItems(d), pages.day.label), h('div', { class: 'noprint' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, pages.day.label), h('p', {}, longDate(d.date))),
@@ -69,7 +70,9 @@ async function dayPage() {
       : d.date <= today() && btn('اعتماد الإيجاز', () => ask('اعتماد إيجاز اليوم', `بعد الاعتماد تُقفل سجلات اليوم ولا تُعدل.${d.missing.length ? ` أقسام لم تُسجل: ${d.missing.map(k => App.schema.labels[k]).join('، ')}.` : ''} ملاحظة (اختياري)`, 'اعتماد الإيجاز', false, async note => { await api('POST', 'approve', { date: d.date, note }); toast('اعتُمد الإيجاز'); refresh(); }), { icon: 'lock', cls: 'main noprint' }))),
   d.approval && h('div', { class: 'seal' }, icon('lock'), h('span', {}, `اعتمده ${d.approval.by}، ${stamp(d.approval.at)}. السجلات مقفلة.${d.approval.note ? ' ' + d.approval.note : ''}`)),
   dayStrip(d),
-  h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات وترتيبها')), h('table', { class: 'nobat' }, h('tbody', {}, d.schedule.map(row), extra.map(r => row([r.data.type, r.data.planned || '']))))),
+  h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات وترتيبها')), h('table', { class: 'nobat' }, h('tbody', {}, d.schedule.map(s => row(s)))),
+      (extra.length > 0 || open && S?.can_add) && [h('div', { class: 'sec-h more' }, h('h2', {}, 'نوبات إضافية')), open && S?.can_add && h('p', { class: 'soft noprint' }, 'اكتب اسم النوبة ووقتها ثم «تسجيل»، ويظهر لك سطر فارغ للنوبة التالية.'),
+        h('table', { class: 'nobat' }, h('tbody', {}, extra.map(r => row([r.data.type, r.data.planned || ''])), open && S?.can_add && row(['نوبة إضافية', ''], true)))]),
     h('section', {}, h('h2', {}, 'موقف القوة'), d.strength ? [h('div', { class: 'force' }, [['القوة', d.strength], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', d.strength - rest - d.partial]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l)))),
       d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', `${b.number} ${b.name}`), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
       : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد. ', can.roster && h('a', { href: '#/students' }, 'إضافة الطلاب')))),
