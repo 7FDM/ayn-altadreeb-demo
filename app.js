@@ -237,7 +237,7 @@ async function usersPage() {
       await (u ? put(u, v) : api('POST', 'users', v)); d.close(); toast(u ? 'حُفظ الحساب' : `أُنشئ حساب ${v.username}`); if (own) return boot(); route();
     }); } }, h('div', { class: 'form' }, input('الاسم والرتبة', 'name', 'text', { value: u?.name, maxlength: 120 }), input('اسم المستخدم', 'username', 'text', { value: u?.username, dir: 'ltr', autocomplete: 'off', maxlength: 40, help: 'يدخل به، دون مسافات' }),
       h('label', { class: 'field full' }, h('span', {}, 'الدور'), role, about),
-      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'text', { required: !u, minlength: 10, dir: 'ltr', autocomplete: 'off', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox, more), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+      input(u ? 'كلمة مرور جديدة (اتركها فارغة إن لم تتغير)' : 'كلمة المرور', 'password', 'password', { required: !u, minlength: 10, autocomplete: 'new-password', help: '10 أحرف على الأقل، فيها حروف وأرقام' }), mustBox, u && !own && activeBox, more), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
     const d = dialog(u ? `تعديل حساب ${u.name}` : 'إنشاء حساب', f, { wide: true });
     if (open) more.scrollIntoView({ block: 'nearest' });
   };

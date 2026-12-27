@@ -223,3 +223,6 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 .pf td { background: var(--page); } .pf div { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 .8rem; padding: .3rem .4rem; text-align: start; }
 @media (max-width: 760px) { .perms { grid-template-columns: minmax(0, 1fr); } .perms th, .perms td { padding: 0 .15rem; font-size: .88rem; } }
 .field input:disabled, .field select:disabled, .field textarea:disabled { background: var(--page); color: var(--soft); }
+.field > label { display: block; font-weight: 600; margin-bottom: .2rem; }
+.pw { position: relative; direction: ltr; } .pw input { width: 100%; padding-right: 3.2rem; } .pw input::-ms-reveal { display: none; }
+.pw button { position: absolute; inset: 0 0 0 auto; width: 3rem; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--soft); cursor: pointer; } .pw button:hover { color: var(--petrol); }
