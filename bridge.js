@@ -24,6 +24,8 @@ const Demo = (() => {
     location.reload();
   }
   const STALE = 'تُنشر الآن نسخة جديدة من الموقع. أعد فتح الصفحة بعد دقائق. ما حفظته باقٍ كما هو.';
+  /* نسخة قديمة محفوظة فتحت هذه الصفحة مكان صفحة النسخة الفعلية */
+  if (/\/live\.html$/.test(location.pathname)) { renew(); return { call: () => new Promise(() => {}) }; }
   let w;
   try {
     const mark = n => document.querySelector(`meta[name=ayn-${n}]`).content;
@@ -63,5 +65,5 @@ const Demo = (() => {
       if (first) toast('النسخة جاهزة للعمل دون إنترنت');
     } catch (e) { console.warn('offline', e); }
   }
-  return { call, save, offline, STALE };
+  return { call, save, every: 10000, down: x => x.message === STALE ? STALE : 'تعذر تشغيل النسخة التجريبية. حدّث الصفحة' };
 })();

@@ -20,7 +20,7 @@ async function boot() {
   document.querySelectorAll('dialog').forEach(d => d.remove());
   let s;
   try { s = await api('GET', 'state'); } catch (e) { $('#app').replaceChildren(h('main', {}, h('h1', {}, 'المنصة لا تعمل الآن'), h('p', {}, e.message), btn('إعادة المحاولة', () => location.reload(), { cls: 'main' })), rights()); return; }
-  App.user = s.user; App.demo = s.demo; applyBrand(s.brand);
+  App.user = s.user; App.demo = s.demo; App.trial = s.trial; applyBrand(s.brand);
   if (s.setup) return gate('setup');
   if (!s.user) return gate('login');
   if (s.user.must_change) return gate('change');
@@ -41,14 +41,14 @@ function gate(mode) {
     if (v.again !== undefined && v.again !== v.new) { err.textContent = 'كلمتا المرور غير متطابقتين'; return; }
     if (b) b.disabled = true;
     try {
-      if (mode === 'setup') await api('POST', 'setup', { username: v.username, name: v.name, password: v.new });
+      if (mode === 'setup') await api('POST', 'setup', { username: v.username, name: v.name, password: v.new, code: v.code });
       else if (mode === 'login') await api('POST', 'login', { username: v.username, password: v.password, remember: !!v.remember });
       else await api('POST', 'password', { old: v.password, new: v.new });
       await boot();
     } catch (x) { err.textContent = x.message; } finally { if (b) b.disabled = false; }
   } }, h('h2', {}, T[0]), h('p', {}, T[1]),
-    mode === 'setup' && input('الاسم والرتبة', 'name'),
-    mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: true }),
+    mode === 'setup' && [input('رمز التفعيل', 'code', 'text', { dir: 'ltr', autocomplete: 'one-time-code', autofocus: true, help: 'يُستعمل مرة واحدة' }), input('الاسم والرتبة', 'name')],
+    mode !== 'change' && input('اسم المستخدم', 'username', 'text', { autocomplete: 'username', dir: 'ltr', autofocus: mode === 'login' }),
     mode !== 'setup' && input(mode === 'login' ? 'كلمة المرور' : 'كلمة المرور الحالية', 'password', 'password', { autocomplete: 'current-password' }),
     mode === 'login' && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'remember', checked: true }), 'أبقني داخلًا على هذا الجهاز 30 يومًا'),
     mode !== 'login' && [np(), input('أعد كتابتها', 'again', 'password', { autocomplete: 'new-password' })],
@@ -109,7 +109,8 @@ function shell() {
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
-      App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
+      App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'),
+      App.trial && h('div', { class: 'demo' }, 'فترة التجربة: البيانات مختلقة. لا تُدخل أسماء حقيقية قبل موافقة الجهة.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
 }
 async function route() {
   if (!App.schema) return;
@@ -172,7 +173,7 @@ function searchBox() {
 }
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && App.schema && App.user) { e.preventDefault(); searchBox(); } });
 
-/* تحديث مستمر: نسأل الخادم كل 10 ثوانٍ، ولا نعيد الرسم أثناء الكتابة */
+/* تحديث مستمر: نسأل الخادم كل مدة، ولا نعيد الرسم أثناء الكتابة */
 let lastPing = Date.now();
 const busy = () => $('dialog') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || $('#main [data-dirty]') || $(':popover-open');
 setInterval(async () => {
@@ -184,7 +185,7 @@ setInterval(async () => {
   } catch (e) {
     if (e.status === 401 && !$('dialog')) { App.schema = null; boot(); } else if (e.status === 0) $('#live').textContent = 'انقطع الاتصال بالخادم';
   }
-}, 10000);
+}, Demo.every);
 ['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'schema').catch(() => {}); } }, { passive: true }));
 const refresh = async () => { App.version = (await api('GET', 'version')).v; await route(); };
 
@@ -273,6 +274,6 @@ function helpPage() {
     can.approve && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
     S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
-    S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح. بعد أول فتح تعمل دون إنترنت.'))];
+    !App.demo ? S('حسابك', 'ما تحفظه يصل إلى الخادم، ويراه من له الصلاحية من أي جهاز. يحتاج الموقع إلى اتصال بالإنترنت.', 'اضغط «تسجيل الخروج» بعد استعمال جهاز لا يخصك.') : S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح. بعد أول فتح تعمل دون إنترنت.'))];
 }
 boot();

@@ -9,12 +9,14 @@ ROOT = Path(__file__).parent
 SKIP = {"README.md", "stamp.py", "sw.js", "version.json", ".nojekyll"}
 sha = lambda name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
 
-page = (ROOT / "index.html").read_text()
-page = re.sub(r'((?:src|href)=")([\w./-]+\.(?:js|css))(?:\?v=\w+)?"', lambda m: f'{m[1]}{m[2]}?v={sha(m[2])[:12]}"', page)
-page = re.sub(r'(<meta name="ayn-(worker|app)" content=")\w*"', lambda m: f'{m[1]}{sha({"worker": "worker.js", "app": "app.zip"}[m[2]])}"', page)
-(ROOT / "index.html").write_text(page)
+MARKS = {"worker": "worker.js", "app": "app.zip", "import": "import.js"}
+for html in ("index.html", "live.html"):
+    page = (ROOT / html).read_text()
+    page = re.sub(r'((?:src|href)=")([\w./-]+\.(?:js|css))(?:\?v=\w+)?"', lambda m: f'{m[1]}{m[2]}?v={sha(m[2])[:12]}"', page)
+    page = re.sub(r'(<meta name="ayn-(worker|app|import)" content=")\w*"', lambda m: f'{m[1]}{sha(MARKS[m[2]])}"', page)
+    (ROOT / html).write_text(page)
 
 names = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-files = {n: sha(n) for n in sorted(names) if n and n not in SKIP and not n.startswith(("pyodide/", ".github/"))}
+files = {n: sha(n) for n in sorted(names) if n and n not in SKIP and not n.startswith(("pyodide/", ".github/", "supabase/"))}
 (ROOT / "version.json").write_text(json.dumps({"files": files}, indent=1) + "\n")
 print(len(files), "files stamped")

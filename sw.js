@@ -80,7 +80,9 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !inScope(e.request.url)) return;
-  const page = e.request.mode === 'navigate';
+  const page = e.request.mode === 'navigate', url = new URL(e.request.url);
+  /* النسخة الفعلية تعمل بالاتصال ولا تُحفظ هنا */
+  if (page && url.pathname.endsWith('/live.html')) return;
   if (!page && e.request.cache === 'reload') return;
   let update;
   if (page) { update = check().catch(() => {}); e.waitUntil(update); }
@@ -91,6 +93,8 @@ self.addEventListener('fetch', e => {
       await promote();
     } else if (!current) [current = null] = await complete();
     const c = current && await caches.open(current);
-    return c && await c.match(page ? abs('./') : e.request, { ignoreSearch: true }) || fetch(e.request);
+    /* ملف يحمل بصمة لا يُؤخذ من المحفوظ إلا بالبصمة نفسها. ملفات EXTRA محفوظة بلا بصمة */
+    const loose = page || !url.searchParams.has('v') || EXTRA.some(f => abs(f) === url.origin + url.pathname);
+    return c && await c.match(page ? abs('./') : e.request, { ignoreSearch: loose }) || fetch(e.request);
   })());
 });
