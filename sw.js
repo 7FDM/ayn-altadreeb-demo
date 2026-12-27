@@ -1,5 +1,5 @@
 /* يحفظ ملفات النسخة التجريبية في الجهاز لتعمل دون إنترنت. لا يحفظ ما يكتبه المستخدم. */
-const VERSION = 'cf44bec366b7', FILES = ["./", "admin.js", "app.css", "app.js", "app.webmanifest", "app.zip", "bridge.js", "charts.js", "fonts/Plex-400.ttf", "fonts/Plex-600.ttf", "fonts/ReemKufi.ttf", "forms.js", "home.js", "icon-180.png", "icon-192.png", "icon-512.png", "icon-mask.png", "icon.svg", "people.js", "pyodide/pyodide-lock.json", "pyodide/pyodide.asm.mjs", "pyodide/pyodide.asm.wasm", "pyodide/pyodide.mjs", "pyodide/python_stdlib.zip", "reports.js", "ui.js", "worker.js"], PREFIX = 'ayn-demo-';
+const VERSION = '23dec951dc29', FILES = ["./", "admin.js", "app.css", "app.js", "app.webmanifest", "app.zip", "bridge.js", "charts.js", "fonts/Plex-400.ttf", "fonts/Plex-600.ttf", "fonts/ReemKufi.ttf", "forms.js", "home.js", "icon-180.png", "icon-192.png", "icon-512.png", "icon-mask.png", "icon.svg", "people.js", "pyodide/pyodide-lock.json", "pyodide/pyodide.asm.mjs", "pyodide/pyodide.asm.wasm", "pyodide/pyodide.mjs", "pyodide/python_stdlib.zip", "reports.js", "ui.js", "worker.js"], PREFIX = 'ayn-demo-';
 
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(PREFIX + VERSION);
