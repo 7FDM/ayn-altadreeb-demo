@@ -4,7 +4,16 @@ const FILTER = { shifts: 'type', lectures: 'kind', meals: 'meal', sports: 'sourc
 const TONE = { 'سليمة': 'good', 'سليمة مع ملاحظة': 'warn', 'غير سليمة': 'bad', 'كافية': 'good', 'ناقصة': 'warn', 'ناقصة جدًا': 'bad', 'نُفذت': 'good', 'نُفذت جزئيًا': 'warn', 'لم تُنفذ': 'bad', 'مناسب': 'good', 'مرهق': 'bad', 'أقل من المطلوب': 'warn', 'نُفذ': 'good', 'معتمد': 'good', 'قيد الدراسة': 'warn' };
 const latin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const unitOf = s => [s.company, s.platoon].filter(Boolean).join('، ');
-const input = (label, name, type = 'text', o = {}) => h('label', { class: 'field' }, h('span', {}, label), h('input', { name, type, required: true, ...o }), o.help && h('small', {}, o.help));
+let pwId = 0;
+/* خانة كلمة المرور: مخفية حتى يُضغط زر العين */
+function password(label, name, o) {
+  const id = 'pw' + ++pwId, i = h('input', { id, name, type: 'password', required: true, dir: 'ltr', autocapitalize: 'none', spellcheck: 'false', ...o });
+  const eye = h('button', { type: 'button', 'aria-controls': id, onclick: () => { i.type = i.type === 'password' ? 'text' : 'password'; draw(); } });
+  const draw = () => { const on = i.type === 'text', t = on ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'; eye.replaceChildren(icon(on ? 'eyeoff' : 'eye')); eye.title = t; eye.setAttribute('aria-label', t); };
+  draw();
+  return h('div', { class: 'field' }, h('label', { for: id }, label), h('div', { class: 'pw' }, i, eye), o.help && h('small', {}, o.help));
+}
+const input = (label, name, type = 'text', o = {}) => type === 'password' ? password(label, name, o) : h('label', { class: 'field' }, h('span', {}, label), h('input', { name, type, required: true, ...o }), o.help && h('small', {}, o.help));
 const formOf = f => Object.fromEntries(new FormData(f));
 const stackTable = (heads, rows, cls = '') => h('table', { class: 'stack ' + cls }, h('thead', {}, h('tr', {}, heads.map(x => h('th', {}, x)))), h('tbody', {}, rows));
 const cell = (label, v, cls = '') => h('td', { 'data-l': label, class: cls }, v);
