@@ -24,8 +24,6 @@ const Demo = (() => {
     location.reload();
   }
   const STALE = 'تُنشر الآن نسخة جديدة من الموقع. أعد فتح الصفحة بعد دقائق. ما حفظته باقٍ كما هو.';
-  /* نسخة قديمة محفوظة فتحت هذه الصفحة مكان صفحة النسخة الفعلية */
-  if (/\/live\.html$/.test(location.pathname)) { renew(); return { call: () => new Promise(() => {}) }; }
   let w;
   try {
     const mark = n => document.querySelector(`meta[name=ayn-${n}]`).content;
@@ -34,7 +32,7 @@ const Demo = (() => {
     w.onmessage = ({ data }) => {
       if (data.fatal) return fail(data.fatal);
       if (data.stale) return renew();
-      if (data.ready) { try { sessionStorage.removeItem('ayn-renew'); } catch { /* مغلق */ } return offline(); }
+      if (data.ready) { try { sessionStorage.removeItem('ayn-renew'); } catch { /* مغلق */ } /* يطلب من المتصفح ألا يحذف المحفوظ عند امتلاء الجهاز */ navigator.storage?.persist?.().catch(() => {}); return; }
       if (data.note) return toast(data.note, true);
       const p = wait.get(data.id); if (!p) return;
       wait.delete(data.id);
@@ -52,18 +50,6 @@ const Demo = (() => {
     const a = document.createElement('a'), url = URL.createObjectURL(await r.blob());
     a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
-  /* حفظ الملفات في الجهاز بعد اكتمال التشغيل، حتى لا يبطئ أول فتح */
-  async function offline() {
-    /* يطلب من المتصفح ألا يحذف المحفوظ عند امتلاء الجهاز */
-    navigator.storage?.persist?.().catch(() => {});
-    if (!('serviceWorker' in navigator)) return;
-    try {
-      const first = !navigator.serviceWorker.controller;
-      await navigator.serviceWorker.register('sw.js');
-      await navigator.serviceWorker.ready;
-      if (first) toast('النسخة جاهزة للعمل دون إنترنت');
-    } catch (e) { console.warn('offline', e); }
   }
   return { call, save, every: 10000, down: x => x.message === STALE ? STALE : 'تعذر تشغيل النسخة التجريبية. حدّث الصفحة' };
 })();

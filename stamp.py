@@ -10,7 +10,7 @@ SKIP = {"README.md", "stamp.py", "sw.js", "version.json", ".nojekyll"}
 sha = lambda name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
 
 MARKS = {"worker": "worker.js", "app": "app.zip", "import": "import.js"}
-for html in ("index.html", "live.html"):
+for html in ("index.html", "demo.html"):
     page = (ROOT / html).read_text()
     page = re.sub(r'((?:src|href)=")([\w./-]+\.(?:js|css))(?:\?v=\w+)?"', lambda m: f'{m[1]}{m[2]}?v={sha(m[2])[:12]}"', page)
     page = re.sub(r'(<meta name="ayn-(worker|app|import)" content=")\w*"', lambda m: f'{m[1]}{sha(MARKS[m[2]])}"', page)
