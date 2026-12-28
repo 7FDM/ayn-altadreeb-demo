@@ -1,5 +1,5 @@
 /* التحقق من المدخلات، وحساب الصلاحيات */
-import { BRAND, DOORS, INDEXES, MODES, PAGES, PERMS, ROLES, SECTIONS, STAGES } from './defs.ts';
+import { BRAND, COMPANIES, DOORS, INDEXES, MODES, PAGES, PERMS, ROLES, SECTIONS, STAGES } from './defs.ts';
 import type { Section } from './defs.ts';
 export * from './defs.ts';
 
@@ -40,6 +40,18 @@ export function parseDate(v: any, label = 'التاريخ'): string {
   return v;
 }
 
+/** قوة السرايا: عدد لكل سرية، أو null لما لم يُكتب */
+export type Counts = Record<string, number | null>;
+export function cleanCounts(v: any): Counts {
+  if (!isObj(v) || !Object.keys(v).every(k => COMPANIES.some(c => c[0] === k))) throw new Bad('سرية غير معروفة');
+  return Object.fromEntries(COMPANIES.map(([k, label]) => {
+    const n = v[k] ?? null;
+    if (n !== null && !(Number.isInteger(n) && n >= 0 && n <= 9999)) throw new Bad(`اكتب قوة سرية ${label} رقمًا من 0 إلى 9999`);
+    return [k, n];
+  }));
+}
+export const sameCounts = (a: Counts, b: Counts) => COMPANIES.every(([k]) => (a[k] ?? null) === (b[k] ?? null));
+
 /* ---------- الصلاحيات ----------
    في كل قسم: read يطّلع، add يضيف، edit يعدل، del يحذف ما أضافه، field.القسم.الخانة ما يكتبه بيده. الاقتراح لا يُعدل بعد إرساله */
 const keys = Object.keys(SECTIONS), modes = Object.keys(MODES);
@@ -52,7 +64,7 @@ const sectionPerms = (k: string, ms: string[]) => [...ms.filter(m => !(m === 'ed
 /* ما لا تعمل الصلاحية دونه */
 export const NEEDS: Record<string, string[]> = {
   day: ['read.shifts'], daily: ['read.shifts'], week: ['read.breaks'], breakstats: ['read.breaks'], students: ['read.breaks'], returns: ['read.breaks'],
-  export: ['browse'], act: ['alerts'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], review: ['read.suggestions'], arrange: ['week'],
+  export: ['browse'], act: ['alerts'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], strength: ['day'], review: ['read.suggestions'], arrange: ['week'],
   ...Object.fromEntries(keys.flatMap(k => ['add', 'edit', 'del'].map(m => [`${m}.${k}`, [`read.${k}`, ...(m === 'add' ? MUST[k].map(x => `field.${k}.${x}`) : [])]]))),
 };
 const ALL_PERMS = new Set([...Object.keys(PERMS), ...keys.flatMap(k => sectionPerms(k, modes))]);

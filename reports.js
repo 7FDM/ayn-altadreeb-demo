@@ -42,6 +42,35 @@ function dayStrip(d) {
 /* نوبات الجدول ثم ما سُجل خارجه */
 /* كل نوبات اليوم: الجدول وما أُضيف خارجه، مرتبة بالوقت */
 const dayItems = d => [...d.schedule.map(([name, planned]) => ({ name, planned, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })), ...d.records.filter(r => r.section === 'shifts').filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))].sort(byTime);
+/* قوة الدفعة: مجموع ما كُتب للسرايا، وإن لم يُكتب شيء فعدد الطلاب المسجلين */
+const sumOf = counts => { const v = Object.values(counts || {}).filter(n => n != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+const force = d => sumOf(d.companies?.counts) ?? d.strength;
+/* خانة لكل سرية بلونها. ما يُكتب يسري من يومه حتى يُكتب غيره */
+function forceBox(d, rest) {
+  const C = d.companies, open = C && App.schema.can.strength && !d.approval && d.date <= today(), drafts = STATE.drafts ||= {}, key = d.date + '|force', top = h('div', { class: 'force' });
+  const draw = n => top.replaceChildren(...[['قوة الدفعة', n], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', Math.max(0, n - rest - d.partial)]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l))));
+  draw(force(d));
+  if (!C) return top;
+  const tile = (k, label, x) => h(open ? 'label' : 'div', { class: 'co ' + k }, h('span', {}, label), x);
+  if (!open) return [top, h('div', { class: 'cos' }, C.list.map(([k, label]) => tile(k, label, h('b', {}, C.counts[k] ?? 'لم تُكتب'))))];
+  const was = drafts[key]?.was || C.counts, text = v => v == null ? '' : String(v);
+  const boxes = C.list.map(([k, label]) => [k, label, h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, placeholder: 'العدد', 'aria-label': `قوة سرية ${label}`, value: drafts[key]?.now[k] ?? text(was[k]) })]);
+  const read = ([k, label, i]) => { const t = latin(i.value).trim(); if (t && !/^\d{1,4}$/.test(t)) { i.focus(); throw new Error(`اكتب قوة سرية ${label} رقمًا، مثل 120`); } return [k, t ? +t : null]; };
+  const save = btn('حفظ القوة', null, { type: 'submit', cls: 'main' });
+  const f = h('form', { class: 'co-form', onsubmit: e => { e.preventDefault(); act(e, async () => {
+    await api('PUT', 'strength', { date: d.date, counts: Object.fromEntries(boxes.map(read)), was });
+    delete drafts[key]; delete f.dataset.dirty; document.activeElement?.blur(); toast('حُفظت قوة السرايا'); refresh();
+  }); } }, h('div', { class: 'cos' }, boxes.map(([k, label, i]) => tile(k, label, i))), h('footer', {}, h('small', {}, 'تبقى الأرقام كما هي في الأيام التالية حتى تغيّرها.'), save));
+  /* المسودة تبقى حين تُحدث الصفحة بعد تسجيل نوبة */
+  const keep = () => {
+    const now = Object.fromEntries(boxes.map(([k, , i]) => [k, i.value])), changed = boxes.some(([k, , i]) => latin(i.value).trim() !== text(was[k]));
+    if (changed) { drafts[key] = { now, was }; f.dataset.dirty = '1'; } else { delete drafts[key]; delete f.dataset.dirty; }
+    save.hidden = !changed;
+    draw(sumOf(Object.fromEntries(boxes.map(([k, , i]) => [k, /^\d+$/.test(latin(i.value).trim()) ? +latin(i.value) : null]))) ?? d.strength);
+  };
+  f.addEventListener('input', keep); keep();
+  return [top, f];
+}
 async function dayPage() {
   const d = await api('GET', 'day?date=' + STATE.day), { sections, can, pages } = App.schema, S = sections.shifts;
   const go = n => { STATE.day = n; route(); }, open = !d.approval && d.date <= today();
@@ -84,9 +113,8 @@ async function dayPage() {
   h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات')), h('table', { class: 'nobat' }, h('tbody', {}, dayItems(d).map(x => row([x.name, x.planned])))),
       open && S?.can_add && [h('div', { class: 'sec-h more' }, h('h2', {}, 'إضافة نوبة')), h('p', { class: 'soft noprint' }, 'اكتب اسم النوبة ووقتها ثم «تسجيل»، وتأخذ مكانها حسب وقتها بين نوبات اليوم، ويظهر لك سطر فارغ للنوبة التالية.'),
         h('table', { class: 'nobat' }, h('tbody', {}, row(['نوبة إضافية', ''], true)))]),
-    h('section', {}, h('h2', {}, 'موقف القوة'), d.strength ? [h('div', { class: 'force' }, [['القوة', d.strength], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', d.strength - rest - d.partial]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l)))),
-      d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
-      : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد. ', can.roster && h('a', { href: '#/students' }, 'إضافة الطلاب')))),
+    h('section', {}, h('h2', {}, 'قوة الدفعة'), forceBox(d, rest), force(d) || d.on_break.length ? [d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
+      : null)),
   h('section', {}, h('h2', {}, 'ملخص الأقسام'), Object.values(sections).map(s => {
     const rs = d.records.filter(r => r.section === s.key), ix = d.indexes.filter(i => i.key === s.key || (s.key === 'sports' && i.key === 'march')).map(i => i.value).filter(v => v != null);
     const v = ix.length ? Math.round(ix.reduce((a, b) => a + b) / ix.length) : null, g = grade(v), opt = ['breaks', 'suggestions'].includes(s.key);
