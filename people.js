@@ -8,23 +8,32 @@ const RISK_NOTE = 'المؤشر تقدير أولي من تكرار الاستر
 
 async function studentsPage() {
   const all = await api('GET', 'people'), st = STATE.people ||= { q: '', risk: '', company: '', page: 0 }, can = App.schema.can, extra = App.schema.student_fields || [], SIZE = 100;
-  const body = h('tbody'), head = h('tr'), info = h('p', { class: 'soft' }), bar = h('div', { class: 'selbar' }), pages = h('div'), picked = new Set(), edits = new Map(); let editing = false;
+  const NONE = '\0', body = h('tbody'), head = h('tr'), info = h('p', { class: 'soft' }), bar = h('div', { class: 'selbar' }), pages = h('div'), picked = new Set(), edits = new Map(); let editing = false;
   const columns = [...BASE, ...extra.map(f => ['f:' + f.key, f.label])], value = (s, k) => edits.get(s.id)?.[k] ?? (k.startsWith('f:') ? s.extra?.[k.slice(2)] || '' : s[k]);
   const n = l => all.filter(s => s.risk?.level === l).length;
-  const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || s.company === st.company)).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
+  const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || (st.company === NONE ? !s.company : s.company === st.company))).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
   /* الطالب كما يستلمه الخادم، مع ما تغيّر منه */
   const full = (s, ch = {}) => ({ id: s.id, number: latin(ch.number ?? s.number).trim(), name: (ch.name ?? s.name).trim(), company: (ch.company ?? s.company).trim(), platoon: (ch.platoon ?? s.platoon).trim(), active: ch.active ?? !!s.active, extra: Object.fromEntries(extra.map(f => [f.key, (ch['f:' + f.key] ?? s.extra?.[f.key] ?? '').trim()]).filter(([, v]) => v)) });
   const done = async msg => { delete box.dataset.dirty; toast(msg); App.schema = await api('GET', 'schema'); refresh(); };
   const put = rows => api('PUT', 'students', { rows });
+  /* عمود واحد يُكتب لكل المحددين، ويبقى ما كُتب فيه وهو يحدد غيرهم */
+  const fillable = columns.filter(([k]) => !['number', 'name'].includes(k)), fillText = h('input', { placeholder: 'اكتب القيمة', 'aria-label': 'القيمة' }), fillQuick = h('div'), fillKey = h('select', { 'aria-label': 'العمود', onchange: () => { fillText.value = ''; fillFor(); } }, fillable.map(([k, l]) => h('option', { value: k }, l)));
+  const fillFor = () => { const k = fillKey.value; fillText.maxLength = LIMIT(k); fillText.setAttribute('list', 'hint-' + k); fillQuick.replaceChildren(quickValues(k, all, fillText)); };
+  const fill = h('form', { class: 'fill', onsubmit: e => { e.preventDefault(); act(e, async () => {
+    const k = fillKey.value, label = fillable.find(c => c[0] === k)[1], v = fillText.value.trim(), sel = all.filter(s => picked.has(s.id));
+    if (!v && !confirm(`الخانة فارغة. مسح «${label}» من ${count(sel.length, STU)}؟`)) return;
+    if (editing) { for (const s of sel) edits.set(s.id, { ...edits.get(s.id), [k]: v }); draw(); return; }
+    await put(sel.map(s => full(s, { [k]: v }))); await done(v ? `كُتب «${v}» في عمود «${label}» لـ ${count(sel.length, STU)}` : `مُسح «${label}» من ${count(sel.length, STU)}`);
+  }); } }, h('b', {}, 'كتابة للمحددين'), fillKey, fillText, btn('كتابة', null, { type: 'submit', cls: 'small main' }), fillQuick);
   const drawBar = () => {
     const list = shown(), every = list.length > 0 && list.every(s => picked.has(s.id)), sel = all.filter(s => picked.has(s.id)), k = sel.length;
     const allBox = h('input', { type: 'checkbox', checked: every, 'aria-label': 'تحديد الكل', onchange: e => { list.forEach(s => e.target.checked ? picked.add(s.id) : picked.delete(s.id)); e.target.blur(); draw(); } }); allBox.indeterminate = !every && k > 0;
     bar.classList.toggle('on', k > 0 || editing); box.toggleAttribute('data-dirty', k > 0 || editing);
     bar.replaceChildren(...[h('label', { class: 'check' }, allBox, k ? `المحدد: ${k}` : 'تحديد الكل'),
-      k > 0 && btn('تعديل المحدد', () => bulk(sel), { cls: 'small' }), k > 0 && btn(sel.some(s => s.active) ? 'إخراج من القوة' : 'إعادة إلى القوة', e => act(e, async () => { const on = !sel.some(s => s.active); await put(sel.map(s => full(s, { active: on }))); await done(on ? 'أُعيدوا إلى القوة' : 'أُخرجوا من القوة'); }), { cls: 'small' }),
-      k > 0 && btn('حذف المحدد', e => { if (confirm(`حذف ${count(k, STU)} نهائيًا؟ من له استراحات مسجلة يبقى في الجدول خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }); }, { cls: 'small danger' }),
+      k > 0 && !editing && fillable.length > 1 && btn('تعديل عدة أعمدة', () => bulk(sel), { cls: 'small' }), k > 0 && !editing && btn(sel.some(s => s.active) ? 'إخراج من القوة' : 'إعادة إلى القوة', e => act(e, async () => { const on = !sel.some(s => s.active); await put(sel.map(s => full(s, { active: on }))); await done(on ? 'أُعيدوا إلى القوة' : 'أُخرجوا من القوة'); }), { cls: 'small' }),
+      k > 0 && !editing && btn('حذف المحدد', e => { if (confirm(`حذف ${count(k, STU)} نهائيًا؟ من له استراحات مسجلة يبقى في الجدول خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }); }, { cls: 'small danger' }),
       editing ? [btn(edits.size ? `حفظ التعديلات (${edits.size})` : 'حفظ التعديلات', e => act(e, async () => { if (edits.size) await put([...edits].map(([id, ch]) => full(all.find(s => s.id === id), ch))); await done('حُفظت التعديلات'); }), { cls: 'small main', disabled: !edits.size }), btn('إنهاء دون حفظ', () => { if (!edits.size || confirm('تجاهل التعديلات؟')) { edits.clear(); editing = false; draw(); } }, { cls: 'small ghost' })]
-        : btn('تعديل الجدول', () => { editing = true; draw(); }, { cls: 'small', icon: 'table' }), !editing && btn('أعمدة الجدول', () => columnsDialog(extra), { cls: 'small', icon: 'gear' })].flat().filter(Boolean));
+        : btn('تعديل الجدول', () => { editing = true; draw(); }, { cls: 'small rare', icon: 'table' }), !editing && btn('أعمدة الجدول', () => columnsDialog(extra), { cls: 'small rare', icon: 'gear' }), k > 0 && fill].flat().filter(Boolean));
   };
   const draw = () => {
     const rows = shown(), tick = can.roster;
@@ -33,21 +42,21 @@ async function studentsPage() {
     pages.replaceChildren(...[pager(st, rows.length, SIZE, draw)].filter(Boolean));
     body.replaceChildren(...rows.slice(st.page * SIZE, (st.page + 1) * SIZE).map(s => h('tr', { class: editing ? '' : 'click', onclick: e => { if (!editing && !e.target.closest('a,button,input,label')) location.hash = '#/student/' + s.id; } },
       tick && h('td', { class: 'pick1' }, h('input', { type: 'checkbox', checked: picked.has(s.id), 'aria-label': `تحديد ${s.name}`, onchange: e => { e.target.checked ? picked.add(s.id) : picked.delete(s.id); e.target.blur(); drawBar(); } })),
-      columns.map(([k, l]) => editing ? h('td', { 'data-l': l }, h('input', { value: value(s, k), dir: 'auto', class: k === 'name' ? 'nm' : k === 'number' ? 'num' : '', 'aria-label': `${l}: ${s.name}`, maxlength: { number: 30, name: 120, company: 60, platoon: 60 }[k] || 200, oninput: e => { edits.set(s.id, { ...edits.get(s.id), [k]: e.target.value }); clearTimeout(draw.t); draw.t = setTimeout(drawBar, 150); } }))
+      columns.map(([k, l]) => editing ? h('td', { 'data-l': l }, h('input', { value: value(s, k), dir: 'auto', class: k === 'name' ? 'nm' : k === 'number' ? 'num' : '', 'aria-label': `${l}: ${s.name}`, maxlength: LIMIT(k), list: ['number', 'name'].includes(k) ? null : 'hint-' + k, oninput: e => { edits.set(s.id, { ...edits.get(s.id), [k]: e.target.value }); clearTimeout(draw.t); draw.t = setTimeout(drawBar, 150); } }))
         : cell(l, k === 'name' ? h('a', { class: 'link', href: '#/student/' + s.id }, s.name) : k === 'number' && !s.number ? h('span', { class: 'soft' }, 'لم يُضف') : h('bdi', {}, value(s, k)))),
       !editing && cell('مؤشر الخطر', riskChip(s.risk)), cell('الحالة', !s.active ? 'خارج القوة' : s.resting ? 'في استراحة' : s.stage != null ? `عودة: ${App.schema.stages[s.stage]}` : 'تدريب كامل'))));
     if (tick) drawBar();
   };
   function bulk(sel) {
     const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const ch = Object.fromEntries(Object.entries(formOf(f)).filter(([, v]) => v.trim())); if (!Object.keys(ch).length) throw new Error('اكتب قيمة واحدة على الأقل'); await put(sel.map(s => full(s, ch))); d.close(); await done('حُفظت التعديلات'); }); } },
-      h('p', { class: 'gap' }, `يُكتب لـ ${count(sel.length, STU)}. الخانة التي تتركها فارغة لا تتغير.`), h('div', { class: 'form' }, columns.filter(([k]) => !['number', 'name'].includes(k)).map(([k, l]) => input(l, k, 'text', { required: false, maxlength: k.startsWith('f:') ? 200 : 60 }))), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }))), d = dialog('تعديل المحدد', f);
+      h('p', { class: 'gap' }, `يُكتب لـ ${count(sel.length, STU)}. الخانة التي تتركها فارغة لا تتغير.`), h('div', { class: 'form' }, columns.filter(([k]) => !['number', 'name'].includes(k)).map(([k, l]) => input(l, k, 'text', { required: false, maxlength: LIMIT(k), list: 'hint-' + k }))), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }))), d = dialog('تعديل عدة أعمدة', f);
   }
   const tiles = [['high', 'خطر مرتفع'], ['medium', 'يحتاج انتباه'], ['low', 'منخفض']].map(([k, l]) => h('button', { type: 'button', class: 'tile ' + RISK[k][0], 'aria-pressed': st.risk === k, onclick: e => { st.risk = st.risk === k ? '' : k; st.page = 0; tiles.forEach(t => t.setAttribute('aria-pressed', false)); e.currentTarget.setAttribute('aria-pressed', st.risk === k); draw(); } }, h('b', {}, n(k)), l));
   const comps = [...new Set(all.map(s => s.company).filter(Boolean))], search = h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value.trim(); st.page = 0; draw(); } });
-  const box = h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', search), comps.length > 0 && h('label', {}, 'السرية', h('select', { onchange: e => { st.company = e.target.value; st.page = 0; draw(); } }, h('option', { value: '' }, 'الكل'), comps.map(c => h('option', { value: c, selected: c === st.company }, c)))), info), can.roster && bar,
-    h('div', { class: 'scroll' }, h('table', { class: 'stack sheet' }, h('thead', {}, head), body)), pages]
+  const box = h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', search), comps.length > 0 && h('label', {}, 'السرية', h('select', { onchange: e => { st.company = e.target.value; st.page = 0; draw(); } }, h('option', { value: '' }, 'الكل'), comps.map(c => h('option', { value: c, selected: c === st.company }, c)), all.some(s => !s.company) && h('option', { value: NONE, selected: st.company === NONE }, 'دون سرية'))), info), can.roster && bar,
+    h('div', { class: 'scroll' }, h('table', { class: 'stack sheet' }, h('thead', {}, head), body)), pages, can.roster && fillable.map(([k]) => hintList(k, all))]
     : can.roster ? h('div', { class: 'start' }, h('div', { class: 'orb' }, icon('people')), h('h2', {}, 'ابدأ بإضافة الطلاب'), h('p', {}, 'اختر كشف الأسماء بأي صيغة: Excel أو Word أو PDF أو صورة، ويُرتب لك تلقائيًا.'), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main big' })) : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد.'));
-  draw();
+  fillFor(); draw();
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, App.schema.pages.students.label), h('p', {}, `على القوة: ${all.filter(s => s.active).length}`)),
     can.roster && [btn('إضافة طالب', () => editStudent(null), { icon: 'plus' }), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main' })]),
   all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE)], box];
@@ -66,7 +75,7 @@ function editStudent(s) {
     if (s) await api('PUT', 'students/' + s.id, { ...row, active: active.checked }); else { const r = await api('POST', 'students', { rows: [row] }); if (!r.added) throw new Error('الرقم مستخدم لطالب آخر'); }
     d.close(); toast('حُفظ الطالب'); App.schema = await api('GET', 'schema'); refresh();
   }); } },
-    h('div', { class: 'form' }, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), input('السرية', 'company', 'text', { value: s?.company, required: false }), input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
+    h('div', { class: 'form' }, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), input('السرية', 'company', 'text', { value: s?.company, required: false, maxlength: 60, list: 'hint-one' }), h('datalist', { id: 'hint-one' }, COMPANY_NAMES.map(v => h('option', { value: v }))), input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
     h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => { if (confirm(`حذف ${s.name} نهائيًا؟ إن كانت له استراحات مسجلة يبقى خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'له استراحات مسجلة، فأصبح خارج القوة'); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }); }, { cls: 'danger' })));
   const d = dialog(s ? 'تعديل طالب' : 'إضافة طالب', f);
 }

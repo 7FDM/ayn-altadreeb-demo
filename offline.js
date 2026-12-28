@@ -19,7 +19,7 @@ function Offline(raw, token) {
     await end;
     return out;
   }
-  const quiet = p => p.catch(e => console.warn('offline', e)), say = m => Object.assign(new Error(m), { say: m });
+  const quiet = p => Promise.resolve(p).catch(e => console.warn('offline', e)), say = m => Object.assign(new Error(m), { say: m });
   const reply = (body, status = 200) => Response.json(body, { status });
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('ayn-offline') : null;
 
@@ -165,7 +165,7 @@ function Offline(raw, token) {
   const whoAre = l => l.slice(0, 2).map(s => s.name).join('، ') + (l.length > 2 ? ` وغيرهم، والعدد ${l.length}` : '');
   const signs = (day, skip) => day.records.filter(r => !skip.includes(String(r.id))).map(r => `${r.id}:${r.version}`).sort().join();
   const RULES = {
-    student: { label: 'تعديل طلاب', method: 'PUT', re: /^students(?:\/([\w:-]+))?$/, ...fieldRule('people', flat, {
+    student: { label: 'تعديل طلاب', method: 'PUT', re: /^students(?:\/(\d+|q:[\w:-]+))?$/, ...fieldRule('people', flat, {
       want: (b, m) => flat((b.rows || [{ ...b, id: m }]).map(r => ({ ...r, active: r.active !== false }))),
       /* الأعمدة المضافة تُرسل كاملة لكل طالب، فتُبنى من الموجود الآن */
       body: (v, o, now) => ({ rows: patchStudents(now, o.want).filter(s => Object.keys(o.want).some(k => k.startsWith(s.id + '|'))).map(s => ({ id: s.id, number: s.number, name: s.name, company: s.company, platoon: s.platoon, active: !!s.active, extra: s.extra || {} })) }),
@@ -241,10 +241,18 @@ function Offline(raw, token) {
     const a = await quiet(tx(['alias'], 'readonly', s => done(s.get(rid))));
     return a ? { rid: String(a.id), version: rid.startsWith('q:') || a.from.includes(version) ? a.to : version } : { rid, version };
   }
+  /* العملية نفسها بعد أن أخذ الطلاب المضافون أرقامهم الحقيقية */
+  function renamed(x, ids) {
+    const move = m => m && Object.fromEntries(Object.entries(m).map(([k, v]) => { const [id, f] = k.split('|'); return [id in ids ? `${ids[id]}|${f}` : k, v]; }));
+    return x.data?.student_id in ids ? { ...x, data: { ...x.data, student_id: ids[x.data.student_id] } } : x.rule === 'student' ? { ...x, want: move(x.want), base: move(x.base) } : x.rule === 'drop' ? { ...x, base: move(x.base), ids: x.ids.map(id => ids[id] ?? id) } : x;
+  }
   async function enqueue(o, back) {
     navigator.storage?.persist?.().catch(() => {});
     try {
-      await tx(['queue'], 'readwrite', async s => {
+      await tx(['queue', 'alias'], 'readwrite', async (s, a) => {
+        /* قد يصل الطالب الجديد إلى الخادم بين فتح الصفحة والحفظ هنا */
+        const ids = {}; for (const k of new Set([...Object.keys(o.want || {}).map(k => k.split('|')[0]), ...(o.ids || []), o.data?.student_id])) if (String(k).startsWith('q:')) { const real = await done(a.get(k)); if (real) ids[k] = real.id; }
+        o = renamed(o, ids);
         const chain = (await done(s.getAll())).filter(x => x.rid === o.rid);
         /* سجل لم يصل الخادم منه شيء: حذفه يلغيه من الطابور */
         if (o.kind === 'del' && o.rid.startsWith('q:') && !chain.some(x => x.tried)) return chain.forEach(x => s.delete(x.n));
@@ -485,11 +493,8 @@ function Offline(raw, token) {
     await tx(['queue', 'alias'], 'readwrite', async (s, a) => {
       s.delete(o.n);
       for (const [k, id] of Object.entries(ids)) a.put({ id }, k);
-      const key = k => { const [id, f] = k.split('|'); return id in ids ? `${ids[id]}|${f}` : k; }, move = m => m && Object.fromEntries(Object.entries(m).map(([k, v]) => [key(k), v]));
       for (const x of await done(s.getAll())) if (x.n !== o.n) {
-        if (x.data?.student_id in ids) s.put({ ...x, data: { ...x.data, student_id: ids[x.data.student_id] } });
-        else if (x.rule === 'student') s.put({ ...x, want: move(x.want), base: move(x.base) });
-        else if (x.rule === 'drop') s.put({ ...x, base: move(x.base), ids: x.ids.map(id => ids[id] ?? id) });
+        const y = renamed(x, ids); if (y !== x) s.put(y);
       }
     });
   }
