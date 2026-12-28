@@ -289,3 +289,10 @@ dialog.intake { width: min(760px, calc(100vw - 1.5rem)); border-radius: 14px; } 
 .tm2 { display: grid; grid-template-columns: 3.6em auto; align-items: center; gap: .4rem; } .tm2 + .tm2 { margin-top: .35rem; } .nobat .tm .link { display: block; padding-block: .3rem; }
 @media (max-width: 760px) { .tm2 { justify-content: end; text-align: start; } }
 @media print { .pill[data-mean] { background: #fff; border-color: var(--petrol); color: var(--petrol); font-weight: 600; } }
+
+/* الانتقال بين الصفحات */
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } } @keyframes page-wait { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+main.in { animation: page-in .16s ease-out; }
+main.wait::before { content: ''; position: fixed; inset: 0 0 auto; height: 3px; z-index: 120; background: linear-gradient(90deg, transparent, var(--brass), transparent) 0 0 / 50% 100%; background-size: 200% 100%; animation: page-wait 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { main.in, main.wait::before { animation: none; } }
+@media print { main.in { animation: none; } }

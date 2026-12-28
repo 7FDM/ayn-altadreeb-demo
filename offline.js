@@ -1,8 +1,9 @@
 'use strict';
-/* العمل دون اتصال: يحفظ آخر بيانات فُتحت للعرض، ويحفظ ما يسجله المستخدم في طابور بهذا الجهاز ثم يرفعه حين يعود الاتصال.
+/* العمل من الجهاز: كل بيانات تصل من الخادم تُحفظ هنا، فتُفتح الصفحة منها فورًا ثم تُحدَّث من الخادم إن تغير شيء.
+   وما يسجله المستخدم دون اتصال يُحفظ في طابور ثم يُرفع حين يعود الاتصال.
    لكل تسجيل رقم عملية (op) يعرفه الخادم، فإعادة إرساله بعد انقطاع لا تكرره. وما يرفضه الخادم يبقى في الطابور حتى يقرر صاحبه */
 function Offline(raw, token) {
-  const PROBE = 15000, KEEP = 45, DAYS = 14, DAY = 86400000;
+  const PROBE = 15000, RECENT = 10000, KEEP = 30 * 86400000, FILES = 20;
   const done = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   let opening, down = !navigator.onLine, me = null, note = '', ops = [], since = '';
   const db = () => opening ||= (() => {
@@ -24,47 +25,81 @@ function Offline(raw, token) {
 
   /* ---------- نسخة العرض: مرتبطة برمز الدخول، وتُمسح معه ---------- */
   const tag = async () => { const t = token(); return t && [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16)).join(''); };
-  async function put(key, body, make) {
+  async function put(key, make) {
     const by = await tag(); if (!by) return;
-    await tx(['cache'], 'readwrite', async s => { const old = make && await done(s.get(key)); s.put({ by, at: Date.now(), body: make ? make(old?.by === by ? old.body : null) : body }, key); });
+    await tx(['cache'], 'readwrite', async s => { const old = await done(s.get(key)); s.put({ by, at: Date.now(), ...make(old?.by === by ? old : null) }, key); });
   }
-  async function peek(key) { const by = await tag(), x = by && await tx(['cache'], 'readonly', s => done(s.get(key))); return x && x.by === by && x.at > Date.now() - 30 * DAY ? x : null; }
+  async function peek(key) { const by = await tag(), x = by && await tx(['cache'], 'readonly', s => done(s.get(key))); return x && x.by === by && x.at > Date.now() - KEEP ? x : null; }
+  const body = async key => (await peek(key))?.body;
+  const keysOf = test => tx(['cache'], 'readonly', async s => (await done(s.getAllKeys())).filter(test));
+  const dropKeys = test => tx(['cache'], 'readwrite', async s => { for (const k of await done(s.getAllKeys())) if (test(k)) s.delete(k); });
   const wipe = () => quiet(tx(['cache', 'alias'], 'readwrite', (c, a) => { c.clear(); a.clear(); }));
 
   const latest = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id;
-  const keepRecords = (section, from, to, list) => put('records/' + section, null, old => [...(old || []).filter(r => r.date < from || r.date > to), ...list].filter(r => r.date >= addDays(today(), -KEEP)).sort(latest));
-  async function learn(path, q, body) {
-    if (path === 'state') { if (body.user) { me = { id: body.user.id, name: body.user.name }; await put('state', body); } }
-    else if (path === 'version') await put(path, body);
-    else if (path === 'schema') {
-      await put(path, body);
-      /* قسم سُحبت صلاحيته لا تبقى سجلاته في الجهاز */
-      await tx(['cache'], 'readwrite', async s => { for (const k of await done(s.getAllKeys())) if (k.startsWith('records/') && !body.sections[k.slice(8)]) s.delete(k); });
-    } else if (path === 'week') await put('week?' + q.get('start'), body);
-    else if (path === 'day') {
-      const { records, ...rest } = body;
-      await put('day/' + body.date, rest);
-      for (const k of Object.keys((await peek('schema'))?.body.sections || {})) await keepRecords(k, body.date, body.date, records.filter(r => r.section === k));
-      await tx(['cache'], 'readwrite', async s => { for (const k of (await done(s.getAllKeys())).filter(k => /^(day\/|week\?)/.test(k))) if (k.slice(-10) < addDays(today(), -DAYS)) s.delete(k); });
-    } else if (path.startsWith('records/')) await keepRecords(path.slice(8), q.get('from'), q.get('to'), body);
+  /* سجلات القسم في قائمة واحدة. span: المدة التي وصلت كاملة، وما خارجها أيام متفرقة فُتحت وحدها */
+  const keepRecords = (section, from, to, list) => put('records/' + section, old => {
+    const all = [...(old?.body || []).filter(r => r.date < from || r.date > to), ...list].sort(latest), [a, b] = old?.span || [from, to];
+    const whole = !old || from <= a && to >= b, touch = from <= addDays(b, 1) && to >= addDays(a, -1);
+    return { body: all, span: whole ? [from, to] : touch ? [from < a ? from : a, to > b ? to : b] : [a, b], ...(whole ? {} : { at: old.at }) };
+  });
+  /* أي يوم من الأسبوع يفتح التقرير نفسه، والأسبوع يبدأ بالأحد */
+  const weekOf = d => addDays(d, -new Date(d + 'T00:00:00Z').getUTCDay());
+  const nameKey = (path, q) => path === 'week' ? 'week?' + weekOf(q.get('start')) : path === 'breakstats' ? `breakstats?${q.get('from')}&${q.get('to')}` : path === 'day' ? 'day/' + q.get('date') : path;
+  async function learn(path, q, out) {
+    if (path === 'state') { if (out.user) { me = { id: out.user.id, name: out.user.name }; await put('state', () => ({ body: out })); } return; }
+    if (path.startsWith('records/')) return keepRecords(path.slice(8), q.get('from'), q.get('to'), out);
+    if (path === 'day') {
+      const { records, ...rest } = out;
+      await put('day/' + out.date, () => ({ body: rest }));
+      for (const k of Object.keys((await body('schema'))?.sections || {})) await keepRecords(k, out.date, out.date, records.filter(r => r.section === k));
+      return;
+    }
+    await put(nameKey(path, q), () => ({ body: out }));
+    /* قسم سُحبت صلاحيته لا تبقى سجلاته في الجهاز */
+    if (path === 'schema') await dropKeys(k => k.startsWith('records/') && !out.sections[k.slice(8)] || !out.can.admin && ['users', 'settings', 'audit'].includes(k) || !out.can.students && /^people/.test(k));
   }
   async function recall(path, q) {
-    if (path === 'version') return (await peek(path))?.body || { v: 'offline' };
-    if (path.startsWith('records/')) return ((await peek(path))?.body || []).filter(r => r.date >= q.get('from') && r.date <= q.get('to'));
-    if (path === 'week') return (await peek('week?' + q.get('start')))?.body;
-    if (path !== 'day') return (await peek(path))?.body;
-    const date = q.get('date'), schema = (await peek('schema'))?.body; if (!schema) return null;
-    let day = (await peek('day/' + date))?.body;
+    if (path === 'version') return (await body(path)) || { v: 'offline' };
+    if (path.startsWith('records/')) return ((await body(path)) || []).filter(r => r.date >= q.get('from') && r.date <= q.get('to'));
+    if (path.startsWith('record/')) return (await everyRecord()).find(r => String(r.id) === path.slice(7));
+    if (path.startsWith('people/')) return await body(path) || student(path.slice(7));
+    if (path === 'search') return search(q.get('q'));
+    if (path !== 'day') return body(nameKey(path, q));
+    const date = q.get('date'), schema = await body('schema'); if (!schema) return null;
+    let day = await body('day/' + date);
     if (!day) {
-      /* يوم لم يُفتح مع اتصال: يُبنى من آخر يوم محفوظ ومن السجلات المحفوظة */
-      const last = (await tx(['cache'], 'readonly', s => done(s.getAllKeys()))).filter(k => k.startsWith('day/')).sort().at(-1), was = last && (await peek(last))?.body;
-      day = { partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, on_break: (was?.on_break || []).filter(b => b.until >= date), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
+      /* يوم لم يُفتح مع اتصال: يُبنى من أقرب يوم محفوظ قبله ومن السجلات المحفوظة */
+      const days = (await keysOf(k => k.startsWith('day/'))).sort(), last = days.filter(k => k.slice(4) <= date).at(-1) || days[0], was = last && await body(last);
+      day = { ...was, partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, companies: last?.slice(4) <= date ? was?.companies : null, on_break: (was?.on_break || []).filter(b => b.until >= date), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
     }
     const records = [];
-    for (const k of Object.keys(schema.sections)) records.push(...((await peek('records/' + k))?.body || []).filter(r => r.date === date));
+    for (const k of Object.keys(schema.sections)) records.push(...((await body('records/' + k)) || []).filter(r => r.date === date));
     return { ...day, records: records.sort((a, b) => a.id - b.id) };
   }
-  const CACHED = /^(state|schema|version|day|week|records\/\w+)$/;
+  async function everyRecord() { const out = []; for (const k of await keysOf(k => k.startsWith('records/'))) out.push(...((await body(k)) || [])); return out; }
+  /* ملف طالب لم يُفتح مع اتصال: يُجمع مما حُفظ في الصفحات الأخرى */
+  async function student(id) {
+    const s = await present('people', null, (await body('people')) || []).then(l => l.find(s => String(s.id) === id)); if (!s) return null;
+    const plan = ((await body('returns')) || []).find(p => String(p.student_id) === id), breaks = ((await body('records/breaks')) || []).filter(r => String(r.data.student_id) === id);
+    return { student: s, risk: s.risk, plan: plan || null, breaks, log: (plan?.log || []).slice().reverse() };
+  }
+  const fold = v => latin(String(v).toLowerCase()).replace(/[\u064b-\u0652]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى|ئ/g, 'ي').replace(/ؤ/g, 'و');
+  async function search(text) {
+    const terms = fold(text || '').split(/\s+/).filter(Boolean), hit = (...v) => { const t = fold(v.join(' ')); return terms.every(x => t.includes(x)); }; if (!terms.length) return { students: [], records: [] };
+    const people = await present('people', null, (await body('people')) || []), all = overlay(await everyRecord(), () => true, await presentSchema());
+    return { students: people.filter(s => hit(s.number, s.name, s.company, s.platoon)).slice(0, 8), records: all.sort((a, b) => a.date < b.date ? 1 : -1).filter(r => hit(r.date, r.student?.name || '', ...Object.values(r.data).filter(v => typeof v === 'string'))).slice(0, 20) };
+  }
+  /* ما كتبه هذا الجهاز يجب أن يظهر فور حفظه، فصفحاته تُقرأ من الخادم أول مرة بعده. وما كتبه غيره يُعرض المحفوظ ثم يُحدَّث */
+  let floor = 0, records = 0, fresher = 0;
+  const wrote = section => { fresher = Date.now(); if (section && section !== 'breaks') records = fresher; else floor = fresher; };
+  const floorOf = p => /^(day|week|records\/)/.test(p) ? Math.max(floor, records) : floor;
+  /* متى وصل المحفوظ من الخادم؟ صفر إن كان ناقصًا فلا يُعرض قبل سؤال الخادم */
+  async function ageOf(path, q) {
+    if (path === 'version' || path === 'search' || path.startsWith('record/')) return 0;
+    const x = await peek(path.startsWith('records/') ? path : nameKey(path, q));
+    return !x || x.span && (q.get('from') < x.span[0] || q.get('to') > x.span[1]) ? 0 : x.at;
+  }
+  const CACHED = /^(state|schema|version|day|week|breakstats|alerts|people|people\/[\w:-]+|returns|settings|users|audit|search|records\/\w+|record\/\d+)$/;
 
   /* ---------- الطابور ---------- */
   const mine = list => list.filter(o => o.owner === me?.id);
@@ -79,7 +114,7 @@ function Offline(raw, token) {
       if (bad.has(o.rid)) continue;
       const cur = out.get(o.rid) || o.rec;
       if (o.kind === 'add') {
-        const s = o.section === 'breaks' && schema?.students?.find(s => s.id === o.data.student_id);
+        const s = o.section === 'breaks' && schema?.students?.find(s => String(s.id) === String(o.data.student_id));
         out.set(o.rid, { id: o.rid, section: o.section, date: o.date, data: o.section === 'suggestions' ? { status: 'جديد', ...o.data } : o.data, author: o.anonymous ? 'بدون اسم' : o.name, created_at: o.at, updated_at: o.at, version: 0, files: [], mine: true, waiting: true,
           ...(o.section === 'breaks' ? { student: { name: s?.name || '', number: s?.number || '', company: s?.company || '', platoon: s?.platoon || '' } } : {}) });
       } else if (o.kind === 'del') out.delete(o.rid);
@@ -88,12 +123,117 @@ function Offline(raw, token) {
     }
     return [...out.values()].filter(wanted);
   }
-  async function present(path, q, body) {
-    if (!mine(ops).length || path !== 'day' && !path.startsWith('records/')) return body;
-    const schema = (await quiet(peek('schema')))?.body;
-    if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(body, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
-    const records = overlay(body.records, r => r.date === body.date && (!schema || !!schema.sections[r.section]), schema);
-    return { ...body, records, missing: body.missing.filter(k => !records.some(r => r.section === k)) };
+  const presentSchema = async () => { const x = await quiet(body('schema')); return x && present('schema', null, x); };
+  async function present(path, q, out) {
+    const list = mine(ops); if (!list.length || !out) return out;
+    for (const o of list) if (o.kind === 'req' && !o.error) out = RULES[o.rule].show?.(path, out, o) || out;
+    if (path !== 'day' && !path.startsWith('records/')) return out;
+    const schema = await presentSchema();
+    if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(out, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
+    const records = overlay(out.records, r => r.date === out.date && (!schema || !!schema.sections[r.section]), schema);
+    return { ...out, records, missing: out.missing.filter(k => !records.some(r => r.section === k)) };
+  }
+
+  /* ---------- تعديلات غير السجلات ----------
+     want: الخانات التي غيّرها المستخدم فقط. base: قيمها حين رآها. قبل الرفع تُقرأ قيمها الحالية:
+     إن تغيرت من جهاز آخر لا تُستبدل، ويختار المستخدم. وما لم يغيره هو يبقى كما في الخادم */
+  const flatten = v => JSON.stringify(v ?? '', (k, x) => typeof x === 'string' ? x.trim() : x), eq = (a, b) => flatten(a) === flatten(b);
+  const diff = (from, to) => { const k = Object.keys(to).filter(k => !eq(from[k], to[k])); return { want: Object.fromEntries(k.map(k => [k, to[k]])), base: Object.fromEntries(k.map(k => [k, from[k] ?? ''])) }; };
+  const FIELDS_ = { number: 'الرقم العسكري', name: 'الاسم', company: 'السرية', platoon: 'الفصيل', active: 'على القوة' };
+  const flat = list => Object.assign({}, ...list.map(s => ({ ...Object.fromEntries(Object.keys(FIELDS_).map(f => [`${s.id}|${f}`, f === 'active' ? !!s.active : s[f]])), ...Object.fromEntries(Object.entries(s.extra || {}).map(([k, v]) => [`${s.id}|x.${k}`, v])) })));
+  const patchStudents = (list, want) => list.map(s => {
+    const mine_ = Object.entries(want).filter(([k]) => k.startsWith(s.id + '|')); if (!mine_.length) return s;
+    const out = { ...s, extra: { ...s.extra } };
+    for (const [k, v] of mine_) { const f = k.slice(String(s.id).length + 1); if (f.startsWith('x.')) out.extra[f.slice(2)] = v; else out[f] = f === 'active' ? +v : v; }
+    return out;
+  });
+  /* ما يظهر فيه جدول الطلاب */
+  const onStudents = (path, out, fn) => path === 'people' ? fn(out) : path === 'schema' && out.students ? { ...out, students: fn(out.students) } : path.startsWith('people/') && out.student ? { ...out, student: fn([out.student])[0] || out.student } : null;
+  /* خانة واحدة أو أكثر في رد واحد: read الرد، cur قيمها فيه، body ما يُرسل */
+  const fieldRule = (read, cur, make, show, names) => ({ read: () => read,
+    begin: (o, b, seen) => Object.assign(o, diff(cur(seen), make.want(b, seen))),
+    empty: o => !Object.keys(o.want).length,
+    clash: (o, now) => { const c = cur(now), k = Object.keys(o.want); return k.every(k => eq(c[k], o.want[k])) ? 'done' : k.some(k => !eq(c[k], o.base[k]) && !eq(c[k], o.want[k])) ? 'clash' : ''; },
+    body: (o, now) => make.body({ ...cur(now), ...o.want }, o, now), show, keep: (o, now) => ({ base: Object.fromEntries(Object.keys(o.want).map(k => [k, cur(now)[k] ?? ''])) }),
+    rows: (o, now) => Object.keys(o.want).filter(k => !eq(cur(now)[k], o.want[k])).map(k => [names(k, now), o.want[k], cur(now)[k]]) });
+  const setting = (part, label, showState) => ({ label, method: 'PUT', re: new RegExp(`^settings/${part}$`), ...fieldRule('settings', s => part === 'lists' ? { ...s.list_defaults, ...s.lists } : s[part], {
+    /* الكلمة الفارغة تعني الأصلية */
+    want: (b, seen) => part === 'words' ? Object.fromEntries(Object.entries(b.value).map(([k, v]) => [k, v.trim() || seen.defaults[k]])) : b.value,
+    body: (v, o, now) => ({ value: part === 'brand' ? Object.fromEntries(Object.keys(now.brand_defaults).map(k => [k, v[k]])) : part === 'words' ? Object.fromEntries(Object.entries(v).filter(([k]) => k in now.defaults)) : v }) },
+    (path, out, o) => path === 'settings' ? { ...out, [part]: { ...out[part], ...o.want } } : showState && path === 'state' ? { ...out, brand: { ...out.brand, ...o.want } } : null, (k, now) => { const [s, f] = k.split('.'), sec = App.schema.sections[s]; return now.defaults?.[k] || BRAND_[k] || sec && `${sec.label}، ${sec.fields.find(x => x.key === f)?.label || ''}` || k; }) });
+  const BRAND_ = { name: 'اسم الموقع', unit: 'اسم الجهة', tagline: 'العبارة التعريفية', primary: 'اللون الأساسي', accent: 'لون التمييز', chart: 'لون الرسوم', size: 'حجم الخط', head: 'خط العناوين', late: 'مهلة التأخر' };
+  const whoAre = l => l.slice(0, 2).map(s => s.name).join('، ') + (l.length > 2 ? ` وغيرهم، والعدد ${l.length}` : '');
+  const signs = (day, skip) => day.records.filter(r => !skip.includes(String(r.id))).map(r => `${r.id}:${r.version}`).sort().join();
+  const RULES = {
+    student: { label: 'تعديل طلاب', method: 'PUT', re: /^students(?:\/([\w:-]+))?$/, ...fieldRule('people', flat, {
+      want: (b, m) => flat((b.rows || [{ ...b, id: m }]).map(r => ({ ...r, active: r.active !== false }))),
+      /* الأعمدة المضافة تُرسل كاملة لكل طالب، فتُبنى من الموجود الآن */
+      body: (v, o, now) => ({ rows: patchStudents(now, o.want).filter(s => Object.keys(o.want).some(k => k.startsWith(s.id + '|'))).map(s => ({ id: s.id, number: s.number, name: s.name, company: s.company, platoon: s.platoon, active: !!s.active, extra: s.extra || {} })) }),
+    }, (path, out, o) => onStudents(path, out, l => patchStudents(l, o.want)), (k, now) => { const [id, f] = k.split('|'); return `${now.find(s => String(s.id) === id)?.name || 'طالب محذوف'}، ${FIELDS_[f] || App.schema.student_fields?.find(x => 'x.' + x.key === f)?.label || f}`; }),
+      begin(o, b, seen, m) {
+        const rows = b.rows || [{ ...b, id: m[1] }], next = rows.map(r => ({ ...seen.find(s => String(s.id) === String(r.id)), ...r, active: r.active !== false }));
+        const was = flat(seen.filter(s => rows.some(r => String(r.id) === String(s.id)))), will = flat(next);
+        for (const k of Object.keys(was)) if (k.includes('|x.') && !(k in will)) will[k] = '';
+        Object.assign(o, diff(was, will), { path: 'students', who: whoAre(seen.filter(s => rows.some(r => String(r.id) === String(s.id)))) });
+      },
+      bad: (o, seen) => { const all = patchStudents(seen, o.want), dup = all.find((s, i) => s.number && all.findIndex(x => x.number === s.number) !== i); return dup ? `الرقم ${dup.number} مستخدم لطالب آخر` : all.some(s => !s.name.trim()) ? 'اكتب اسم الطالب' : ''; } },
+    enrol: { label: 'إضافة طلاب', method: 'POST', re: /^students$/, read: () => 'people',
+      begin: (o, b, seen) => Object.assign(o, { data: b, have: seen.map(s => s.id), who: whoAre(b.rows) }),
+      bad: (o, seen) => !o.data.update && o.data.rows.some(r => r.number && seen.some(s => s.number === r.number)) ? 'الرقم مستخدم لطالب آخر' : '',
+      body: o => o.data, reply: o => { const n = o.data.rows.filter(r => r.id == null).length; return { added: n, updated: o.data.rows.length - n, skipped: 0 }; },
+      show: (path, out, o) => path.startsWith('people/') ? null : onStudents(path, out, list => {
+        const all = list.map(s => ({ ...s }));
+        o.data.rows.forEach((r, i) => {
+          const was = r.id != null ? all.find(s => String(s.id) === String(r.id)) : r.number && all.find(s => s.number === r.number);
+          if (was) { if (o.data.update) Object.assign(was, { number: r.number || was.number, name: r.name, company: r.company || was.company, platoon: r.platoon || was.platoon, active: 1, extra: { ...was.extra, ...r.extra } }); }
+          else all.push({ id: `q:${o.op}:${i}`, number: r.number || '', name: r.name, company: r.company || '', platoon: r.platoon || '', active: 1, extra: r.extra || {}, risk: { score: 0, level: 'low', reasons: [] }, stage: null, resting: false });
+        });
+        return all;
+      }), rows: o => o.data.rows.slice(0, 30).map(r => [r.name, [r.number, r.company, r.platoon].filter(Boolean).join('، '), '']) },
+    drop: { label: 'حذف طلاب', method: 'POST', re: /^students\/delete$/, read: () => 'people',
+      begin: (o, b, seen) => { const l = seen.filter(s => b.ids.some(id => String(id) === String(s.id))); Object.assign(o, { ids: b.ids, base: flat(l), names: l.map(s => s.name), who: whoAre(l) }); },
+      clash: (o, now) => { const c = flat(now), left = Object.keys(o.base).filter(k => k in c); return !left.length || o.tried && left.every(k => k.endsWith('|active') ? !c[k] : eq(c[k], o.base[k])) ? 'done' : left.some(k => !eq(c[k], o.base[k])) ? 'clash' : ''; },
+      body: (o, now) => ({ ids: o.ids.filter(id => now.some(s => s.id === id)) }), reply: o => ({ deleted: o.ids.length, kept: 0 }), keep: (o, now) => ({ base: flat(now.filter(s => o.ids.includes(s.id))) }),
+      show: (path, out, o) => path.startsWith('people/') ? null : onStudents(path, out, l => l.filter(s => !o.ids.some(id => String(id) === String(s.id)))), rows: o => o.names.map(n => [n, 'حذف', 'موجود، وتغيرت بياناته']) },
+    schedule: { label: 'جدول النوبات', method: 'PUT', re: /^schedule$/, ...fieldRule('schema', s => ({ rows: s.schedule }), { want: b => ({ rows: b.rows }), body: v => ({ rows: v.rows }) }, (path, out, o) => path === 'schema' || path === 'day' ? { ...out, schedule: o.want.rows ?? out.schedule } : null, () => 'النوبات') },
+    weekly: { label: 'ترتيب التقرير الأسبوعي', method: 'PUT', re: /^weekly$/, ...fieldRule('schema', s => ({ w: { order: s.weekly.order, hidden: s.weekly.hidden } }), { want: b => ({ w: { order: b.order, hidden: b.hidden } }), body: v => v.w }, (path, out, o) => path === 'schema' ? { ...out, weekly: o.want.w ?? out.weekly } : null, () => 'الترتيب') },
+    brand: setting('brand', 'هوية الموقع وشكله', true), words: setting('words', 'كلمات الموقع'), lists: setting('lists', 'قوائم الموقع'),
+    /* ما يُكتب للسرايا يسري من يومه حتى أول يوم كُتب له غيره */
+    strength: { label: 'قوة السرايا', method: 'PUT', re: /^strength$/, ...fieldRule('day', d => d.companies.counts, { want: b => b.counts, body: (v, o, now) => ({ date: o.date, counts: v, was: now.companies.counts }) },
+      (path, out, o) => path === 'day' && out.companies && !out.approval && out.date >= o.date && out.companies.from <= o.date ? { ...out, companies: { ...out.companies, from: o.date, counts: { ...out.companies.counts, ...o.want } } } : null, (k, now) => now.companies.list.find(c => c[0] === k)?.[1] || k),
+      read: o => 'day?date=' + o.date, begin: (o, b, seen) => Object.assign(o, { date: b.date }, diff(b.was || seen.companies.counts, b.counts)),
+      bad: (o, seen) => seen.approval ? `إيجاز يوم ${o.date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا` : '' },
+    /* الاعتماد يقفل اليوم على الجميع، فلا يُرفع إن تغيرت سجلاته بعد أن رآها المعتمد */
+    approve: { label: 'اعتماد الإيجاز', method: 'POST', re: /^approve$/, read: o => 'day?date=' + o.date,
+      begin: (o, b, seen) => { const skip = mine(ops).filter(x => x.date === b.date && x.kind !== 'req').map(x => x.rid); Object.assign(o, { date: b.date, note: b.note, skip, base: signs(seen, skip) }); },
+      clash: (o, now) => now.approval ? now.approval.by === o.name ? 'done' : 'clash' : signs(now, o.skip) !== o.base ? 'clash' : '',
+      why: (o, now) => now.approval ? `اعتمده ${now.approval.by} قبلك.` : 'تغيرت سجلات هذا اليوم بعد أن اعتمدته. راجعها، ثم اعتمد أو احذف الاعتماد.',
+      body: o => ({ date: o.date, note: o.note }), keep: (o, now) => now.approval ? null : ({ base: signs(now, o.skip) }), show: (path, out, o) => path === 'day' && out.date === o.date ? { ...out, approval: { date: o.date, by: o.name, at: o.at, note: o.note || '' } } : null },
+    unapprove: { label: 'إلغاء اعتماد الإيجاز', method: 'POST', re: /^unapprove$/, read: o => 'day?date=' + o.date,
+      begin: (o, b, seen) => Object.assign(o, { date: b.date, note: b.note, base: seen.approval && (mine(ops).some(x => x.rule === 'approve' && x.date === b.date) ? o.name : seen.approval.by) }),
+      clash: (o, now) => !now.approval ? 'done' : now.approval.by !== o.base ? 'clash' : '', why: (o, now) => `اعتمده ${now.approval.by} بعد ذلك.`,
+      body: o => ({ date: o.date, note: o.note }), keep: (o, now) => ({ base: now.approval?.by }), show: (path, out, o) => path === 'day' && out.date === o.date ? { ...out, approval: null } : null },
+    /* الخادم يرفض الانتقال إن تغيرت مرحلة الطالب، فلا يحتاج إلى فحص هنا */
+    returns: { label: 'خطة العودة', method: 'POST', re: /^returns\/(\d+)$/, read: () => 'returns',
+      begin: (o, b, seen, m) => Object.assign(o, { data: b, record: +m[1], who: seen.find(p => p.record_id === +m[1])?.name || '' }), body: o => o.data,
+      show(path, out, o) {
+        const { action, note: n } = o.data, move = p => p.record_id !== o.record ? p : { ...p, stage: p.stage + (action === 'approve' ? 1 : action === 'back' ? -1 : 0), requested_by: action === 'request' ? o.name : '', request_note: action === 'request' ? n || '' : '' };
+        return path === 'returns' ? out.map(move) : path.startsWith('people/') && out.plan ? { ...out, plan: move(out.plan) } : null;
+      }, keep: () => null, rows: o => [['الطالب', o.who, ''], ['الإجراء', { approve: 'الموافقة على الانتقال', back: 'إرجاع مرحلة', request: 'طلب الانتقال', refuse: 'رفض الانتقال' }[o.data.action], ''], ['الملاحظة', o.data.note, '']] },
+    ack: { label: 'معالجة تنبيه', method: 'POST', re: /^alerts\/ack$/, read: () => 'alerts', begin: (o, b, seen) => Object.assign(o, { data: b, base: seen.find(a => a.key === b.key)?.ack?.at || '' }),
+      clash: (o, now) => { const a = now.find(a => a.key === o.data.key); return !a ? 'done' : eq(a.ack?.at, o.base) ? '' : a.ack.by === o.name && a.ack.note === o.data.note ? 'done' : 'clash'; }, why: () => 'عالج شخص آخر هذا التنبيه قبلك.',
+      body: o => o.data, keep: (o, now) => ({ base: now.find(a => a.key === o.data.key)?.ack?.at || '' }), show: (path, out, o) => path === 'alerts' ? out.map(a => a.key === o.data.key ? { ...a, ack: { key: a.key, by: o.name, at: o.at, note: o.data.note } } : a) : null,
+      rows: (o, now) => [['الإجراء المتخذ', o.data.note, now.find(a => a.key === o.data.key)?.ack?.note || '']] },
+  };
+  const ruleFor = (method, p) => Object.keys(RULES).find(k => RULES[k].method === method && RULES[k].re.test(p));
+  /* رد الخادم على تعديل: يُفحص الموجود أولًا، ثم يُرسل */
+  async function attempt(o, x) {
+    const rule = RULES[o.rule], path = `/api/${o.path}?op=${o.op}`, send = b => net(path, { method: rule.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }, x);
+    if (!rule.clash) return send(rule.body(o));
+    const r = await net('/api/' + rule.read(o), {}, { ms: 15000, ...x }); if (!r.ok) return r;
+    const now = await r.json(), is = rule.clash(o, now);
+    if (is === 'done') return reply(rule.reply?.(o) || {});
+    return is ? reply({ error: rule.why?.(o, now) || 'غيّر شخص آخر هذه البيانات بعد أن فتحتها. حدّث الصفحة ثم أعد التعديل', clash: true }, 409) : send(rule.body(o, now));
   }
 
   /* ما رُفع من الطابور أخذ رقمًا ونسخة جديدين، وقد تبقى صفحة مفتوحة على القديم */
@@ -101,7 +241,7 @@ function Offline(raw, token) {
     const a = await quiet(tx(['alias'], 'readonly', s => done(s.get(rid))));
     return a ? { rid: String(a.id), version: rid.startsWith('q:') || a.from.includes(version) ? a.to : version } : { rid, version };
   }
-  async function enqueue(o) {
+  async function enqueue(o, back) {
     navigator.storage?.persist?.().catch(() => {});
     try {
       await tx(['queue'], 'readwrite', async s => {
@@ -114,19 +254,20 @@ function Offline(raw, token) {
     note = 'حُفظ في هذا الجهاز، ويُرفع تلقائيًا حين يعود الاتصال';
     await changed();
     if (!down) setTimeout(sync, 1000);
-    return reply({ id: o.rid, version: o.version ?? 0 });
+    return reply(back || { id: o.rid, version: o.version ?? 0 });
   }
   /* أهم ما يرفضه الخادم يُفحص هنا أيضًا، حتى لا يعرف المستخدم به بعد ساعات */
   async function objection(o) {
     if (o.kind === 'file' || o.kind === 'del') return null;
     const { section: s, date, data } = o;
-    if (s !== 'suggestions' && (await peek('day/' + date))?.body.approval) return `إيجاز يوم ${date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا`;
+    const day = await present('day', null, { records: [], missing: [], date, approval: null, ...(await body('day/' + date)) });
+    if (s !== 'suggestions' && day.approval) return `إيجاز يوم ${date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا`;
     if (s === 'rest' && data.done === 'لم تُنفذ' && data.actual_min > 0) return 'كتبت مدة فعلية لراحة لم تُنفذ. صحح أحد الحقلين';
     if (s === 'shifts' && data.done === 'لم تُنفذ' && (data.actual || data.ended)) return 'كتبت وقتًا لنوبة لم تُنفذ. احذف الوقت أو صحح التنفيذ';
     if (s === 'shifts' && data.done !== 'لم تُنفذ' && !data.actual) return `اكتب وقت بداية نوبة «${data.type}»، أو اختر أنها لم تُنفذ`;
     if (s === 'shifts' && data.ended && lasted(data) > 720) return 'وقت الانتهاء قبل وقت البداية. صحح أحد الوقتين';
     const key = SAME[s]; if (!key || data[key] === 'وجبة خفيفة') return null;
-    const there = overlay((await peek('records/' + s))?.body || [], r => r.section === s && r.date === date);
+    const there = overlay((await body('records/' + s)) || [], r => r.section === s && r.date === date);
     return there.some(r => r.data[key] === data[key] && String(r.id) !== o.rid) ? `«${data[key]}» مسجلة لهذا اليوم. افتح السجل الموجود وعدّله` : null;
   }
   const SAME = { shifts: 'type', meals: 'meal' };
@@ -136,7 +277,7 @@ function Offline(raw, token) {
     if (down === v) return;
     down = v; if (v) since = new Date().toISOString();
     draw();
-    if (!v && App.schema) { if (busy()) App.version = null; else quiet(refresh()); }
+    if (!v && App.schema) { fresher = Date.now(); renewed(); }
   }
   async function net(path, o, x) {
     let r;
@@ -157,29 +298,42 @@ function Offline(raw, token) {
     await ready;
     const method = o.method || 'GET', url = new URL(path.slice(5), 'http://x/'), p = url.pathname.slice(1), q = url.searchParams;
     if (method === 'GET') {
+      if (/^files\/\d+$/.test(p)) return attachment(p, path);
       if (!CACHED.test(p)) return net(path, o);
+      const real = p.startsWith('people/q:') ? await studentId(p.slice(7)) : null;
+      if (real) return typeof real === 'number' ? call('/api/people/' + real) : reply(await present(p, q, await student(real)) || { error: 'الطالب غير موجود' });
+      reads.add(path);
+      const at = await quiet(ageOf(p, q));
+      if (at && (down || at > floorOf(p))) {
+        const saved = await quiet(recall(p, q));
+        if (saved) { if (p === 'state') signedAs(saved); if (!down && at < Math.max(fresher, Date.now() - RECENT)) renew(p, q, path, JSON.stringify(saved)); return reply(shown[p] = await present(p, q, saved)); }
+      }
       if (!down) {
         let r = null;
         try { r = await net(path, o, { ms: 15000 }); } catch (e) { console.warn('offline', e); }
         if (r) {
           if (!r.ok) return r;
-          const body = await r.json();
-          await quiet(learn(p, q, body));
-          if (p === 'state' && body.user) { draw(); setTimeout(sync, 0); setTimeout(() => quiet(stock()), 4000); }
-          return reply(await present(p, q, body));
+          const out = await r.json();
+          if (p === 'search' || p.startsWith('record/')) return reply(out);
+          await quiet(learn(p, q, out));
+          if (p === 'state' && out.user) signedAs(out);
+          return reply(shown[p] = await present(p, q, out));
         }
       }
-      const body = await quiet(recall(p, q));
-      if (!body) throw say(p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
-      if (p === 'state') { me = { id: body.user.id, name: body.user.name }; draw(); }
-      return reply(await present(p, q, body));
+      const saved = await quiet(recall(p, q));
+      if (!saved) throw say(p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
+      if (p === 'state') signedAs(saved);
+      return reply(shown[p] = await present(p, q, saved));
     }
 
+    const kind = ruleFor(method, p);
+    if (kind) return change(kind, p, JSON.parse(o.body || '{}'));
     const m = /^(records|files)\/([\w:-]+)$/.exec(p);
     if (!m || m[1] === 'files' && method === 'DELETE') {
       if (m && m[2].startsWith('q:')) return dropFile(m[2].slice(2));
       if (p === 'logout' && down) return reply({});
       const r = await net(path, o).catch(e => { if (p === 'logout') return reply({}); throw e; });
+      wrote();
       if (r.ok && p === 'act-as') await wipe();
       return r;
     }
@@ -191,17 +345,81 @@ function Offline(raw, token) {
       const c = await current(op.rid, op.version); op.rid = c.rid; if (op.kind === 'edit') op.version = c.version;
       op.rec = await find(op.rid); op.section = op.rec?.section;
     }
-    const behind = mine(ops).some(x => x.rid === op.rid);          // قبله في الطابور شيء لنفس السجل
-    if (!down && !behind && !op.rid.startsWith('q:') || !down && op.kind === 'add') {
+    if (op.section === 'breaks' && String(op.data?.student_id).startsWith('q:')) op.data.student_id = await studentId(op.data.student_id);
+    const behind = waits(op).length > 0 || mine(ops).some(x => x.rid === op.rid);          // قبله في الطابور شيء لنفس السجل
+    if (!down && !behind && !op.rid.startsWith('q:') || !down && !behind && op.kind === 'add') {
       op.tried = true;
-      try { return await net(...requestOf(op), op.kind === 'file' ? {} : { ms: 15000 }); } catch (e) { console.warn('offline', e); }
+      try { const r = await net(...requestOf(op), op.kind === 'file' ? {} : { ms: 15000 }); wrote(op.section); return r; } catch (e) { console.warn('offline', e); }
     } else { const no = await quiet(objection(op)); if (no) return reply({ error: no }, 409); }
     return enqueue(op);
   }
-  async function find(rid) {
-    const all = (await quiet(tx(['cache'], 'readonly', async s => { const keys = await done(s.getAllKeys()), v = await done(s.getAll()); return v.filter((_, i) => keys[i].startsWith('records/')).flatMap(x => x.body); }))) || [];
-    return overlay(all, r => String(r.id) === rid)[0] || null;
+  async function find(rid) { return overlay((await quiet(everyRecord())) || [], r => String(r.id) === rid)[0] || null; }
+
+  /* ---------- العرض من الجهاز ثم التحديث ---------- */
+  const reads = new Set(), shown = {}, asking = new Set();
+  let first = true;
+  function signedAs(s) { me = { id: s.user.id, name: s.user.name }; draw(); if (first) { first = false; setTimeout(sync, 0); setTimeout(() => quiet(stock()), 3000); } }
+  /* يسأل الخادم عن صفحة عُرضت من المحفوظ، ولا يعيد رسمها إلا إن تغير فيها شيء */
+  async function renew(p, q, path, before) {
+    if (asking.has(path)) return;
+    asking.add(path);
+    try {
+      const r = await net(path, {}, { ms: 15000 });
+      if (r.status === 401) return boot();
+      if (r.status === 403 || r.status === 404) { await dropKeys(k => k === (p.startsWith('records/') ? p : nameKey(p, q))); return reads.has(path) && renewed(); }
+      if (!r.ok) return;
+      const out = await r.json();
+      if (p === 'state' && (!out.user || out.user.must_change)) { await wipe(); return boot(); }
+      await learn(p, q, out);
+      if (JSON.stringify(await recall(p, q)) === before) return;
+      if (p === 'alerts' && App.route !== 'alerts') badge(); else if (p === 'state' || p === 'schema') renewed(true); else if (reads.has(path)) renewed();
+    } catch (e) { console.warn('renew', path, e); } finally { asking.delete(path); }
   }
+  async function attachment(p, path) {
+    try {
+      const r = await net(path, {});
+      if (r.ok) { const blob = await r.clone().blob(); await quiet(put('file/' + p.slice(6), () => ({ body: blob }))); quiet(tx(['cache'], 'readwrite', async s => { const k = (await done(s.getAllKeys())).filter(k => k.startsWith('file/')), v = await Promise.all(k.map(x => done(s.get(x)))); k.map((x, i) => [x, v[i].at]).sort((a, b) => b[1] - a[1]).slice(FILES).forEach(([x]) => s.delete(x)); })); }
+      return r;
+    } catch (e) { const blob = await quiet(body('file/' + p.slice(6))); if (blob) return new Response(blob); throw say('لا يوجد اتصال، وهذا المرفق لم يُفتح من هذا الجهاز من قبل'); }
+  }
+  /* طالب أُضيف دون اتصال: رقمه الحقيقي بعد الرفع */
+  async function studentId(id) { const a = await quiet(tx(['alias'], 'readonly', s => done(s.get(id)))); return a?.id ?? id; }
+  async function change(rule, p, b) {
+    const R = RULES[rule], op = { op: crypto.randomUUID(), owner: me?.id, name: me?.name, at: `${today()}T${nowTime()}:00`, tried: false, kind: 'req', rule, path: p, rid: '' }, m = R.re.exec(p), real = async id => typeof id === 'string' && id.startsWith('q:') ? studentId(id) : id;
+    if (b.rows && rule === 'student') for (const r of b.rows) r.id = await real(r.id);
+    if (b.ids) b.ids = await Promise.all(b.ids.map(real));
+    if (rule === 'student' && m[1]) m[1] = await real(m[1]);
+    if (b.fields?.length && down) throw say('إضافة أعمدة جديدة لجدول الطلاب تحتاج إلى اتصال');
+    op.rid = 'req:' + op.op; op.date = b.date;
+    const read = R.read(op), [rp, rq] = read.split('?'), q = new URLSearchParams(rq), key = rp;
+    /* ما رآه المستخدم حين عدّل، لا ما وصل بعده */
+    let seen = shown[key]; if (rp === 'day' && seen?.date !== b.date) seen = null;
+    seen ||= await quiet(recall(rp, q).then(x => present(rp, q, x)));
+    if (!seen && !down) seen = await (await net('/api/' + read, {})).json();
+    if (!seen) throw say('لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
+    R.begin(op, b, seen, m);
+    if (R.empty?.(op)) return reply({});
+    /* اعتماد لم يصل الخادم: إلغاؤه يشطبه من الطابور */
+    const undo = rule === 'unapprove' && mine(ops).find(o => o.rule === 'approve' && o.date === op.date && !o.tried);
+    if (undo) { await tx(['queue'], 'readwrite', s => { s.delete(undo.n); }); await changed(); return reply({}); }
+    if (!down && !waits(op).length) {
+      op.tried = true;
+      try { const r = await attempt(op, { ms: 20000 }); if (r.ok) await quiet(absorb(op)); wrote(); return r; } catch (e) { if (e.say) throw e; console.warn('offline', e); }
+      if (b.fields?.length) throw say('انقطع الاتصال، وإضافة أعمدة جديدة تحتاج إليه. أعد المحاولة حين يعود');
+    }
+    const no = R.bad?.(op, seen); if (no) return reply({ error: no }, 409);
+    return enqueue(op, R.reply?.(op) || {});
+  }
+  /* عمليات في الطابور يجب أن تصل قبل هذه: طالب أُضيف ولم يُرفع، وما سُجل ليوم قبل اعتماده، وإلغاء الاعتماد قبل ما بعده */
+  const locks = o => /approve$/.test(o.rule || ''), dateOf = o => o.date || o.rec?.date;
+  function waits(o) {
+    const text = o.kind === 'req' && o.rule !== 'enrol' ? JSON.stringify([o.want, o.ids]) : String(o.data?.student_id ?? '');
+    return mine(ops).filter(x => x.op !== o.op && (x.rule === 'enrol' && text.includes('q:' + x.op) || (!o.n || x.n < o.n) && (locks(o) || locks(x)) && dateOf(x) && (dateOf(x) === dateOf(o) || o.rule === 'approve' && x.rule === 'strength' && x.date < o.date)));
+  }
+  /* ما وصل الخادم يُكتب في المحفوظ أيضًا، فيبقى ظاهرًا إن انقطع الاتصال قبل تحديث الصفحات. وقت المحفوظ لا يتغير فيُسأل عنه الخادم */
+  const absorb = o => RULES[o.rule].show && o.rule !== 'enrol' && tx(['cache'], 'readwrite', async s => {
+    for (const k of await done(s.getAllKeys())) { const x = await done(s.get(k)), out = RULES[o.rule].show(k.startsWith('day/') ? 'day' : k, x.body, o); if (out) s.put({ ...x, body: out }, k); }
+  });
   async function dropFile(id) {
     const ok = await tx(['queue'], 'readwrite', async s => { const x = (await done(s.getAll())).find(x => x.op === id && !x.tried); if (x) s.delete(x.n); return !!x; });
     await changed();
@@ -212,10 +430,25 @@ function Offline(raw, token) {
   /* يجهز أقسام المستخدم للعمل دون اتصال، ولو لم يفتحها اليوم */
   let stocked = 0;
   async function stock() {
-    if (down || !App.schema || Date.now() - stocked < 3600000) return;
+    if (down || !App.schema || document.hidden || Date.now() - stocked < 3600000) return;
     stocked = Date.now();
-    await call('/api/day?date=' + today());
-    for (const k of Object.keys(App.schema.sections)) { if (down) { stocked = 0; return; } await call(`/api/records/${k}?from=${addDays(today(), -30)}&to=${today()}`); }
+    const { sections, can } = App.schema, t = today(), week = addDays(t, -7), list = [];
+    if (can.day || can.daily) list.push('day?date=' + t, 'day?date=' + addDays(t, -1));
+    for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -30)}&to=${addDays(t, 6)}`);
+    if (can.week) list.push('week?start=' + t, 'week?start=' + week);          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
+    if (can.week || can.breakstats) list.push(`breakstats?from=${addDays(t, -55)}&to=${t}`);
+    for (const k of ['returns', 'alerts']) if (can[k]) list.push(k);
+    if (can.students) list.push('people');
+    if (can.admin) list.push('settings', 'users', 'audit');
+    for (const x of list) {
+      if (down) { stocked = 0; return; }
+      const url = new URL(x, 'http://x/'), p = url.pathname.slice(1);
+      if ((await ageOf(p, url.searchParams)) > Math.max(floorOf(p), fresher, Date.now() - 600000)) continue;
+      const r = await net('/api/' + x, {}, { ms: 20000 }); if (!r.ok) continue;
+      const out = await r.json(); await learn(p, url.searchParams, out);
+      if (p === 'week') list.push(`breakstats?from=${out.weeks[0]}&to=${out.end}`);
+    }
+    await tx(['cache'], 'readwrite', async s => { for (const k of await done(s.getAllKeys())) if ((await done(s.get(k))).at < Date.now() - KEEP) s.delete(k); });
   }
 
   /* ---------- الرفع ---------- */
@@ -232,16 +465,33 @@ function Offline(raw, token) {
     let sent = 0;
     for (;;) {
       await reload();
-      const bad = stuck(), o = mine(ops).find(o => !bad.has(o.rid) && (o.kind === 'add' || !o.rid.startsWith('q:')));
+      const bad = stuck(), o = mine(ops).find(o => !bad.has(o.rid) && (o.kind === 'add' || !o.rid.startsWith('q:')) && !waits(o).length);
       if (!o) break;
       await tx(['queue'], 'readwrite', s => { s.put({ ...o, tried: true }); });
-      const [path, req] = requestOf(o), r = await net(path, req, { tok }), out = await r.json().catch(() => ({}));
+      const r = o.kind === 'req' ? await attempt(o, { tok }) : await net(...requestOf(o), { tok }), out = await r.json().catch(() => ({}));
       if (r.status === 401 || r.status === 408 || r.status === 429 || r.status >= 500) break;
       if (!r.ok && !(o.kind === 'del' && r.status === 404)) { await fail(o, r.status, out.error || 'رفض الخادم هذا التسجيل'); continue; }
-      await landed(o, out); sent++;
+      if (o.rule === 'enrol') await enrolled(o, tok); else { if (o.kind === 'req') await quiet(absorb(o)); await landed(o, out); }
+      sent++;
     }
     await changed();
-    if (sent) { toast(`رُفع ما سجلته دون اتصال${mine(ops).length ? '، وبقي ما يحتاج إلى مراجعتك' : ''}`); if (busy()) App.version = null; else if (App.schema) await refresh(); }
+    if (sent) { wrote(); toast(`رُفع ما سجلته دون اتصال${stuck().size ? '، وبقي ما يحتاج إلى مراجعتك' : ''}`); if (App.schema) renewed(true); }
+  }
+  /* الطلاب الجدد أخذوا أرقامًا في الخادم: تُكتب مكان أرقامهم المؤقتة فيما بقي في الطابور */
+  async function enrolled(o, tok) {
+    const r = await net('/api/people', {}, { tok }), now = r.ok ? await r.json() : null, used = new Set(o.have), ids = {};
+    if (!now) throw new Error('people ' + r.status);          // تبقى في الطابور وتُعاد بالرقم نفسه فلا تتكرر
+    o.data.rows.forEach((x, i) => { const s = x.id == null && now.filter(s => !used.has(s.id) && s.name === String(x.name).trim() && s.number === String(x.number || '').trim()).at(-1); if (s) { used.add(s.id); ids[`q:${o.op}:${i}`] = s.id; } });
+    await tx(['queue', 'alias'], 'readwrite', async (s, a) => {
+      s.delete(o.n);
+      for (const [k, id] of Object.entries(ids)) a.put({ id }, k);
+      const key = k => { const [id, f] = k.split('|'); return id in ids ? `${ids[id]}|${f}` : k; }, move = m => m && Object.fromEntries(Object.entries(m).map(([k, v]) => [key(k), v]));
+      for (const x of await done(s.getAll())) if (x.n !== o.n) {
+        if (x.data?.student_id in ids) s.put({ ...x, data: { ...x.data, student_id: ids[x.data.student_id] } });
+        else if (x.rule === 'student') s.put({ ...x, want: move(x.want), base: move(x.base) });
+        else if (x.rule === 'drop') s.put({ ...x, base: move(x.base), ids: x.ids.map(id => ids[id] ?? id) });
+      }
+    });
   }
   const fail = (o, status, error) => tx(['queue'], 'readwrite', s => { s.put({ ...o, tried: true, status, error }); });
   /* حذف العملية وتحديث ما بعدها لنفس السجل معًا، فلا يضيع رقم السجل الجديد إن أُغلقت الصفحة */
@@ -250,6 +500,7 @@ function Offline(raw, token) {
     if (o.kind !== 'add' && o.kind !== 'edit') return;
     const rid = String(out.id);
     for (const x of await done(s.getAll())) if (x.n !== o.n && x.rid === o.rid) s.put({ ...x, rid, ...(x.kind === 'edit' ? { version: out.version } : {}) });
+    for (const x of await done(s.getAll())) if (x.skip?.includes(o.rid)) s.put({ ...x, skip: x.skip.map(k => k === o.rid ? rid : k) });
     const was = await done(a.get(o.rid));
     a.put({ id: out.id, to: out.version, from: [...(was?.from || []), o.version] }, o.rid);
   });
@@ -264,14 +515,15 @@ function Offline(raw, token) {
     bar.hidden = !down && !all.length; bar.classList.toggle('bad', stop > 0);
     bar.replaceChildren(...(bar.hidden ? [] : [h('span', {}, [down && 'لا يوجد اتصال. سجّل كالمعتاد، ويُرفع ما تسجله حين يعود الاتصال والموقع مفتوح.', wait > 0 && `بانتظار الرفع: ${count(wait, W2)}.`, stop > 0 && `لم يُرفع ويحتاج إلى مراجعتك: ${count(stop, W2)}.`].filter(Boolean).join(' ')), all.length ? btn(stop ? 'مراجعة' : 'عرض', list, { cls: 'small' }) : '']));
   }
-  const nameOf = o => { const s = App.schema?.sections[o.section], d = o.data || o.rec?.data || {}; return `${{ add: 'إضافة', edit: 'تعديل', del: 'حذف', file: 'مرفق' }[o.kind]} ${s ? s.one : 'سجل'}: ${o.filename || d.type || d.title || d.meal || d.activity || d.kind || d.injury || ''}${o.date || o.rec ? `، ${shortDate(o.date || o.rec.date)}` : ''}`; };
+  const nameOf = o => { if (o.kind === 'req') return `${RULES[o.rule].label}${o.who ? `: ${o.who}` : ''}${o.date ? `، ${shortDate(o.date)}` : ''}`; const s = App.schema?.sections[o.section], d = o.data || o.rec?.data || {}; return `${{ add: 'إضافة', edit: 'تعديل', del: 'حذف', file: 'مرفق' }[o.kind]} ${s ? s.one : 'سجل'}: ${o.filename || d.type || d.title || d.meal || d.activity || d.kind || d.injury || ''}${o.date || o.rec ? `، ${shortDate(o.date || o.rec.date)}` : ''}`; };
   function list() {
-    const bad = stuck(), row = o => h('li', {}, h('div', {}, h('b', {}, nameOf(o)), h('span', { class: o.error ? 'err' : 'soft' }, o.error || (bad.has(o.rid) ? 'ينتظر مراجعة ما قبله' : 'بانتظار الاتصال'))), o.error && btn('مراجعة', () => { d.close(); act(null, () => review(o)); }, { cls: 'small main' }));
+    const bad = stuck(), row = o => h('li', {}, h('div', {}, h('b', {}, nameOf(o)), h('span', { class: o.error ? 'err' : 'soft' }, o.error || (bad.has(o.rid) || waits(o).some(x => bad.has(x.rid)) ? 'ينتظر مراجعة ما قبله' : down ? 'بانتظار الاتصال' : 'بانتظار الرفع'))), o.error && btn('مراجعة', () => { d.close(); act(null, () => review(o)); }, { cls: 'small main' }));
     const d = dialog('ما لم يُرفع بعد', h('div', { class: 'body whys' }, h('p', {}, 'هذه التسجيلات محفوظة في هذا الجهاز ولم تصل إلى الخادم. لا تمسح بيانات المتصفح قبل رفعها.'), h('ul', {}, mine(ops).map(row)), !down && btn('رفع الآن', () => { d.close(); sync(); }, { icon: 'upload' })), { wide: true });
   }
   /* ما في الخادم الآن مقابل ما كتبه المستخدم */
   async function review(o) {
     if (down) throw say('المراجعة تحتاج إلى اتصال');
+    if (o.kind === 'req') return reviewChange(o);
     const sec = App.schema.sections[o.section], key = SAME[o.section], get = async p => { const r = await net('/api/' + p); if (r.status === 404) return null; const x = await r.json(); if (!r.ok) throw say(x.error); return x; };
     const now = o.kind === 'add' ? key && o.status === 409 ? (await get(`records/${o.section}?from=${o.date}&to=${o.date}`))?.find(r => r.data[key] === o.data[key]) : null : await get('record/' + o.rid);
     const mineRec = o.data && { ...(now || o.rec), date: o.date, data: o.section === 'suggestions' ? { ...now?.data, ...o.data } : o.data, student: App.schema.students?.find(s => s.id === o.data.student_id) || o.rec?.student || { number: '', name: '' } };
@@ -290,11 +542,25 @@ function Offline(raw, token) {
         btn(now && o.kind !== 'file' ? 'الإبقاء على الموجود وحذف ما كتبته' : 'حذف ما كتبته', drop, { cls: 'danger' }))), { wide: true });
   }
 
+  async function reviewChange(o) {
+    const R = RULES[o.rule], r = await net('/api/' + R.read(o)), now = await r.json(); if (!r.ok) throw say(now.error);
+    const textOf = v => Array.isArray(v) ? v.map(x => Array.isArray(x) ? x.join(' ') : x).join('، ') : v === true ? 'نعم' : v === false ? 'لا' : v && typeof v === 'object' ? 'ترتيب مختلف' : String(v ?? '');
+    const rows = R.rows?.(o, now) || [], kept = R.keep?.(o, now), finish = async fn => { await tx(['queue'], 'readwrite', fn); d.close(); await changed(); renewed(true); sync(); };
+    const d = dialog('تعديل لم يُرفع', h('div', { class: 'body' }, h('p', {}, h('b', {}, nameOf(o))), h('p', { class: 'err' }, R.clash?.(o, now) === 'clash' ? R.why?.(o, now) || 'غيّر شخص آخر هذه البيانات قبل أن يُرفع تعديلك. اختر ما يبقى.' : o.error),
+      rows.length > 0 && h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الخانة', 'ما كتبته', 'الموجود في الخادم'].map(x => h('th', {}, x)))), h('tbody', {}, rows.map(([l, a, b]) => h('tr', {}, cell('الخانة', l), cell('ما كتبته', textOf(a)), cell('الموجود في الخادم', textOf(b)))))),
+      h('footer', {}, kept !== null && btn(kept ? 'اعتماد ما كتبته' : 'إعادة المحاولة', () => finish(s => { s.put({ ...o, ...kept, error: null, status: null, op: crypto.randomUUID() }); }), { cls: 'main' }),
+        btn('الإبقاء على الموجود وحذف ما كتبته', () => { if (confirm('حذف ما كتبته هنا؟ لن يمكن استرجاعه.')) finish(s => { s.delete(o.n); }); }, { cls: 'danger' }))), { wide: true });
+  }
+
   addEventListener('online', () => { sync(); });
   addEventListener('offline', () => setDown(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   setInterval(() => { if (!document.hidden) sync(); }, PROBE);
   return { call, wipe, blobOf,
+    /* بداية رسم صفحة: ما يُقرأ بعدها هو ما تعرضه */
+    turn: () => reads.clear(),
+    /* تغير شيء في الخادم: كل محفوظ قبل الآن يُسأل عنه حين يُفتح */
+    stale: () => { fresher = Date.now(); },
     bar: () => { draw(); return bar; },
     /* رسالة الحفظ تختلف حين يُحفظ في الجهاز */
     local: () => { const n = note; note = ''; return n; },
