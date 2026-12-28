@@ -120,6 +120,7 @@ route('GET', 'schema', async x => {
     out.perms = Object.entries(schema.PERMS).map(([k, v]) => [k, v[0], v[1]]); out.needs = schema.NEEDS; out.modes = Object.entries(schema.MODES);
     out.fields = Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v.fields.filter(f => !f.review).map(f => [f.key, f.label])]));
   }
+  if (u.can.has('students')) out.student_fields = x.get('student_fields', []);
   if (mayRead(u, 'breaks')) out.students = [...(await students(x)).values()].sort((a, b) => cmp(a.number, b.number));
   return out;
 });
@@ -267,36 +268,102 @@ route('PUT', 'schedule', async x => {
 });
 
 /* ---------- الطلاب والعودة للتدريب ---------- */
-const studentFields = (b: Data) => ({ number: text(b.number, 'الرقم', 30, true), name: text(b.name, 'الاسم', 120, true), company: text(b.company, 'السرية', 60), platoon: text(b.platoon, 'الفصيل', 60) });
+type Field = { key: string; label: string };
+type Row = { id?: number; number: string; name: string; company: string; platoon: string; active: boolean; extra: Record<string, string> };
+/** أعمدة أضافها المستخدم إلى جدول الطلاب، وقيمها في العمود extra. الرقم العسكري اختياري: كشف بلا أرقام يُحفظ بلا أرقام */
+const extraFields = (x: Ctx) => x.get<Field[]>('student_fields', []);
+const studentRow = (b: Data, keys: Map<string, Field>): Row => {
+  const extra: Record<string, string> = {};
+  if (b.extra !== undefined && !isObj(b.extra)) throw new Bad('بيانات الطالب غير صحيحة');
+  for (const [k, v] of Object.entries(b.extra ?? {})) { const f = keys.get(k); if (!f) throw new Bad('تغيرت أعمدة الجدول. حدّث الصفحة ثم أعد المحاولة', 409); const t = text(v, f.label, 200); if (t) extra[f.key] = t; }
+  return { number: text(b.number, 'الرقم', 30), name: text(b.name, 'الاسم', 120, true), company: text(b.company, 'السرية', 60), platoon: text(b.platoon, 'الفصيل', 60), active: b.active !== false, extra };
+};
+const allStudents = async (x: Ctx): Promise<(Row & { id: number })[]> => await x.c`select id, number, name, company, platoon, active, extra from ayn.students order by id for update`;
+function cleanFields(list: any, old: Field[]): Field[] {
+  if (!Array.isArray(list) || !list.every(isObj)) throw new Bad('أعمدة غير صحيحة');
+  if (list.length > 30) throw new Bad('أقصى عدد للأعمدة المضافة 30');
+  let n = Math.max(0, ...old.map(f => +f.key.slice(1)));
+  const out = list.map((f: Data) => {
+    if (f.key !== undefined && !old.some(o => o.key === f.key)) throw new Bad('تغيرت أعمدة الجدول. حدّث الصفحة ثم أعد المحاولة', 409);
+    return { key: f.key ?? `x${++n}`, label: text(f.label, 'اسم العمود', 40, true) };
+  }), names = [...out.map(f => f.label), 'الرقم العسكري', 'الاسم', 'السرية', 'الفصيل', 'مؤشر الخطر', 'الحالة'];
+  if (new Set(out.map(f => f.key)).size !== out.length || new Set(names).size !== names.length) throw new Bad('يوجد عمود بالاسم نفسه');
+  return out;
+}
+function uniqueNumbers(all: Iterable<Row>) {
+  const seen = new Set<string>();
+  for (const s of all) if (s.number) { if (seen.has(s.number)) throw new Bad(`الرقم ${s.number} مستخدم لطالب آخر`, 409); seen.add(s.number); }
+}
+/* قائمة مفرغة أولًا حتى لا يتعارض تبديل رقمين بين طالبين */
+async function saveStudents(x: Ctx, list: Row[]) {
+  if (!list.length) return;
+  await x.c`update ayn.students set number = '' where id = any(${list.map(s => s.id!)})`;
+  await x.c`update ayn.students s set number = t.number, name = t.name, company = t.company, platoon = t.platoon, active = t.active, extra = t.extra
+    from jsonb_to_recordset(${x.c.json(list)}) as t(id int, number text, name text, company text, platoon text, active boolean, extra jsonb) where s.id = t.id`;
+}
+const rowsOf = (x: Ctx): Data[] => { const { rows } = x.body; if (!Array.isArray(rows) || !rows.length || rows.length > 3000 || !rows.every(isObj)) throw new Bad('لا توجد أسماء للحفظ'); return rows; };
+
+/* استيراد: كل سطر طالب جديد، أو تحديث لمن طابقه المستخدم (id) أو طابق رقمه. الخانة الفارغة في الملف لا تمسح ما هو مسجل */
 route('POST', 'students', async x => {
   x.need('roster');
-  const { rows, update } = x.body;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 3000 || !rows.every(isObj)) throw new Bad('لا توجد أسماء للإضافة');
-  type Row = ReturnType<typeof studentFields> & { id?: number };
-  const have = new Map<string, Row>([...(await students(x)).values()].map(s => [s.number, s])), fresh: Row[] = [], changed = new Set<Row>();
-  let added = 0, updated = 0, skipped = 0;
-  for (const v of rows.map(studentFields)) {
-    const old = have.get(v.number);
-    if (!old) { have.set(v.number, v); fresh.push(v); added++; }
-    else if (update === true) { old.name = v.name; old.company = v.company || old.company; old.platoon = v.platoon || old.platoon; if (old.id) changed.add(old); updated++; }
-    else skipped++;
+  const rows = rowsOf(x), old = extraFields(x), added_ = x.body.fields ?? [];
+  if (!Array.isArray(added_) || !added_.every(isObj)) throw new Bad('أعمدة غير صحيحة');
+  const fields = added_.length ? cleanFields([...old, ...added_.map((f: Data) => ({ label: f.label }))], old) : old;
+  const keys = new Map(old.map(f => [f.key, f])); added_.forEach((f: Data, i: number) => keys.set(String(f.id), fields[old.length + i]));
+  const all: Row[] = await allStudents(x), byId = new Map(all.map(s => [s.id, s])), byNumber = new Map(all.filter(s => s.number).map(s => [s.number, s])), fresh: Row[] = [], changed = new Set<Row>();
+  let updated = 0, skipped = 0;
+  for (const b of rows) {
+    const v = studentRow(b, keys), was = b.id != null ? byId.get(b.id) : v.number ? byNumber.get(v.number) : undefined;
+    if (b.id != null && !was) throw new Bad('تغير جدول الطلاب قبل قليل. حدّث الصفحة ثم أعد المحاولة', 409);
+    if (!was) { fresh.push(v); all.push(v); if (v.number) byNumber.set(v.number, v); }
+    else if (x.body.update === true) {
+      Object.assign(was, { number: v.number || was.number, name: v.name, company: v.company || was.company, platoon: v.platoon || was.platoon, active: true, extra: { ...was.extra, ...v.extra } });
+      if (was.id) changed.add(was); updated++;
+    } else skipped++;
   }
-  if (fresh.length) await x.c`insert into ayn.students (number, name, company, platoon) select number, name, company, platoon from jsonb_to_recordset(${x.c.json(fresh)}) as t(number text, name text, company text, platoon text)`;
-  if (changed.size) await x.c`update ayn.students s set name = t.name, company = t.company, platoon = t.platoon, active = true from jsonb_to_recordset(${x.c.json([...changed])}) as t(id int, name text, company text, platoon text) where s.id = t.id`;
+  uniqueNumbers(all);
+  if (added_.length) await x.set('student_fields', fields);
+  await saveStudents(x, [...changed]);
+  if (fresh.length) await x.c`insert into ayn.students (number, name, company, platoon, extra) select number, name, company, platoon, extra from jsonb_to_recordset(${x.c.json(fresh)}) as t(number text, name text, company text, platoon text, extra jsonb)`;
   await x.bump();
-  await x.audit(x.u.name, 'إضافة طلاب', { added, updated, skipped });
-  return { added, updated, skipped };
+  await x.audit(x.u.name, 'إضافة طلاب', { added: fresh.length, updated, skipped, ...(added_.length ? { columns: fields.slice(old.length).map(f => f.label) } : {}) });
+  return { added: fresh.length, updated, skipped };
 });
-route('PUT', 'students/(\\d+)', async (x, sid) => {
+/* تعديل عدة طلاب دفعة واحدة من الجدول نفسه */
+async function editStudents(x: Ctx, rows: Data[]) {
+  const all = await allStudents(x), byId = new Map(all.map(s => [s.id, s])), keys = new Map(extraFields(x).map(f => [f.key, f])), changed: Row[] = [], log: Data[] = [];
+  for (const b of rows) {
+    const s = byId.get(b.id); if (!s) throw new Bad('الطالب غير موجود. حدّث الصفحة', 404);
+    const before = { ...s }, { extra, ...v } = studentRow({ ...s, ...b, extra: b.extra ?? s.extra }, keys);
+    Object.assign(s, v, { extra }); changed.push(s); log.push({ before, after: { ...s } });
+  }
+  uniqueNumbers(all);
+  await saveStudents(x, changed); await x.bump();
+  await x.audit(x.u.name, 'تعديل طالب', log.length === 1 ? log[0] : { count: log.length, changes: log.map(({ before, after }) => { const k = Object.keys(after).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])); return { student: `${before.number} ${before.name}`.trim(), before: Object.fromEntries(k.map(k => [k, before[k]])), after: Object.fromEntries(k.map(k => [k, after[k]])) }; }) });
+  return { updated: changed.length };
+}
+route('PUT', 'students', async x => { x.need('roster'); return editStudents(x, rowsOf(x)); });
+route('PUT', 'students/(\\d+)', async (x, sid) => { x.need('roster'); await editStudents(x, [{ ...x.body, id: +sid }]); return {}; });
+/* من له استراحات مسجلة لا يُحذف حتى لا يضيع سجله، ويصبح خارج القوة */
+route('POST', 'students/delete', async x => {
   x.need('roster');
-  const old = (await students(x)).get(+sid);
-  if (!old) throw new Bad('الطالب غير موجود', 404);
-  const v = studentFields(x.body);
-  if ((await x.c`select 1 from ayn.students where number = ${v.number} and id <> ${old.id}`).length) throw new Bad('الرقم مستخدم لطالب آخر', 409);
-  await x.c`update ayn.students set number = ${v.number}, name = ${v.name}, company = ${v.company}, platoon = ${v.platoon}, active = ${x.body.active !== false} where id = ${old.id}`;
+  const { ids } = x.body;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 3000 || !ids.every(Number.isInteger)) throw new Bad('حدد الطلاب أولًا');
+  const used = new Set((await x.c`select distinct (data ->> 'student_id')::int as id from ayn.records where section = 'breaks' and (data ->> 'student_id')::int = any(${ids})`).map((r: Data) => r.id));
+  const list = (await allStudents(x)).filter(s => ids.includes(s.id)), gone = list.filter(s => !used.has(s.id)), kept = list.filter(s => used.has(s.id));
+  if (gone.length) await x.c`delete from ayn.students where id = any(${gone.map(s => s.id)})`;
+  if (kept.length) await x.c`update ayn.students set active = false where id = any(${kept.map(s => s.id)})`;
   await x.bump();
-  await x.audit(x.u.name, 'تعديل طالب', { before: old, after: v });
-  return {};
+  await x.audit(x.u.name, 'حذف طلاب', { deleted: gone.map(s => `${s.number} ${s.name}`.trim()), kept: kept.map(s => `${s.number} ${s.name}`.trim()) });
+  return { deleted: gone.length, kept: kept.length };
+});
+route('PUT', 'students/fields', async x => {
+  x.need('roster');
+  const old = extraFields(x), fields = cleanFields(x.body.fields, old), gone = old.filter(o => !fields.some(f => f.key === o.key));
+  for (const f of gone) await x.c`update ayn.students set extra = extra - ${f.key}::text where extra ? ${f.key}::text`;
+  await x.set('student_fields', fields); await x.bump();
+  await x.audit(x.u.name, 'تعديل أعمدة الطلاب', { before: old.map(f => f.label), after: fields.map(f => f.label) });
+  return { fields };
 });
 
 /** خطة واحدة لكل طالب، مرتبطة بآخر استراحة له. المكتملة تبقى ظاهرة 14 يومًا */
@@ -345,8 +412,8 @@ async function risks(x: Ctx, st: Map<number, Student>) {
 }
 route('GET', 'people', async x => {
   x.need('students');
-  const st = await students(x), { plans, risk } = await risks(x, st);
-  return [...st.values()].sort((a, b) => cmp(a.number, b.number)).map(s => { const p = plans.get(s.id); return { ...s, risk: risk.get(s.id) || null, stage: p && p.stage < 3 ? p.stage : null, resting: !!p?.resting }; });
+  const st = await students(x), { plans, risk } = await risks(x, st), extra = new Map((await x.c`select id, extra from ayn.students`).map((r: Data) => [r.id, r.extra]));
+  return [...st.values()].sort((a, b) => cmp(a.number, b.number)).map(s => { const p = plans.get(s.id); return { ...s, extra: extra.get(s.id) ?? {}, risk: risk.get(s.id) || null, stage: p && p.stage < 3 ? p.stage : null, resting: !!p?.resting }; });
 });
 route('GET', 'people/(\\d+)', async (x, sid) => {
   x.need('students');
@@ -354,7 +421,8 @@ route('GET', 'people/(\\d+)', async (x, sid) => {
   if (!student) throw new Bad('الطالب غير موجود', 404);
   const { plans, risk } = await risks(x, st), recs = (await load(x, '0000', '9999', ['breaks'])).filter(r => r.data.student_id === student.id);
   const log = await x.c`select id, record_id, at, who, action, stage, note from ayn.return_log where record_id = any(${recs.map(r => r.id)}) order by id desc`;
-  return { student, risk: risk.get(student.id) || null, plan: plans.get(student.id) || null, breaks: (await view(x, recs)).reverse(), log };
+  const [{ extra }] = await x.c`select extra from ayn.students where id = ${student.id}`;
+  return { student: { ...student, extra }, risk: risk.get(student.id) || null, plan: plans.get(student.id) || null, breaks: (await view(x, recs)).reverse(), log };
 });
 
 /* ---------- إعدادات الموقع ---------- */
@@ -604,7 +672,7 @@ export function server(sql: any, store: Store) {
 
   async function json(req: Request_): Promise<Data> {
     let b: any;
-    try { b = JSON.parse(new TextDecoder().decode(await req.bytes(MB)) || '{}'); } catch (e) { if (e instanceof Bad) throw e; }
+    try { b = JSON.parse(new TextDecoder().decode(await req.bytes(req.path.startsWith('/api/students') ? 4 * MB : MB)) || '{}'); } catch (e) { if (e instanceof Bad) throw e; }
     if (!isObj(b)) throw new Bad('بيانات غير صحيحة');
     return b;
   }
@@ -703,7 +771,7 @@ export function server(sql: any, store: Store) {
     await x.audit(x.u.name, 'تصدير', { section, rows: rows.length });
     /* الفاصلة العليا تمنع Excel من تنفيذ نص يبدأ كمعادلة */
     const cell = (v: any) => { const s = String(v ?? ''); return /^[=+\-@\t]/.test(s) ? "'" + s : s; }, line = (vs: string[]) => vs.map(v => /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v).join(',') + '\r\n';
-    const csv = line(['التاريخ', ...sec.fields.map(f => f.label), 'أضافه']) + rows.map((r: Data) => line([r.date, ...sec.fields.map(f => cell(f.type === 'student' ? `${r.student.number} ${r.student.name}` : r.data[f.key])), cell(r.author)])).join('');
+    const csv = line(['التاريخ', ...sec.fields.map(f => f.label), 'أضافه']) + rows.map((r: Data) => line([r.date, ...sec.fields.map(f => cell(f.type === 'student' ? `${r.student.number} ${r.student.name}`.trim() : r.data[f.key])), cell(r.author)])).join('');
     return { status: 200, type: 'text/csv; charset=utf-8', name: `${sec.label} ${a} إلى ${b}.csv`, body: new TextEncoder().encode('\ufeff' + csv) };
   });
 

@@ -22,7 +22,6 @@ const Demo = (() => {
   }
   const off = Offline(raw, token);
   async function call(path, o = {}) {
-    if (path === '/api/students/parse') return parse(o);
     const r = await off.call(path, o);
     if (r.ok && path === '/api/logout') forget();          // ودون اتصال أيضًا: يخرج من هذا الجهاز
     return r;
@@ -35,20 +34,6 @@ const Demo = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  /* كشف الأسماء يُقرأ في هذا المتصفح ولا يُرفع. الخادم يستلم ما اعتمده المستخدم بعد المراجعة */
-  let reader = null, seq = 0;
-  const wait = new Map();
-  function open() {
-    reader = new Worker(`import.js?v=${meta('import').slice(0, 12)}&app=${meta('app').slice(0, 12)}`, { type: 'module' });
-    reader.onmessage = ({ data }) => { wait.get(data.id)?.ok(data); wait.delete(data.id); };
-    reader.onerror = e => { wait.forEach(w => w.no(new Error(e.message || 'import'))); wait.clear(); reader = null; };
-  }
-  async function parse(o) {
-    if (!reader) open();
-    const id = ++seq, bytes = new Uint8Array(await o.body.arrayBuffer()), name = decodeURIComponent(o.headers['X-Filename'] || '');
-    const out = await new Promise((ok, no) => { wait.set(id, { ok, no }); reader.postMessage({ id, name, bytes }); });
-    return Response.json(out.error ? { error: out.error } : { rows: out.rows }, { status: out.error ? 400 : 200 });
-  }
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn('sw', e));
   return { ...off, call, save, every: 30000 };
 })();
