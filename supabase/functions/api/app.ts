@@ -44,7 +44,8 @@ class Ctx {
 /* ---------- القراءة ---------- */
 async function load(x: Ctx, start: string, end: string, sections?: string[]): Promise<Rec[]> {
   return await x.c`select id, section, date, data, created_by, author, created_at, updated_at, version from ayn.records
-    where not deleted and date between ${start} and ${end} ${sections ? x.c`and section = any(${sections})` : x.c``} order by date, id`;
+    where not deleted and date between ${start} and ${end} ${sections ? x.c`and section = any(${sections})` : x.c``}
+    order by date, case when section = 'shifts' then coalesce(nullif(data->>'planned', ''), nullif(data->>'actual', ''), '99') end, id`;
 }
 const students = async (x: Ctx): Promise<Map<number, Student>> => new Map((await x.c`select id, number, name, company, platoon, active::int as active from ayn.students order by id`).map((s: Student) => [s.id, s]));
 const mayRead = (u: User, section: string) => u.can.has('read.' + section);

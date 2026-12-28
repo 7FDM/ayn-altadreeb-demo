@@ -96,11 +96,11 @@ function listsForm(s) {
 
 /* ---------- جدول النوبات ---------- */
 async function schedulePage() {
-  const mark = () => { f.dataset.dirty = '1'; }, box = sortable(h('div'), mark);
-  const add = (n = '', t = '') => { const it = h('div', { class: 'opt sch', 'data-item': true }, mover(n || 'النوبة'), h('input', { value: n, maxlength: 60, required: true, 'aria-label': 'اسم النوبة', class: 'nm' }), timePicker('', t, { required: true, label: 'الوقت المقرر' }), btn('', () => { it.remove(); mark(); }, { icon: 'close', cls: 'ghost small', title: 'حذف النوبة' })); box.append(it); return it; };
+  const mark = () => { f.dataset.dirty = '1'; }, box = h('div'), time = it => it.querySelector('.tp input').value;
+  const add = (n = '', t = '') => { const it = h('div', { class: 'opt sch', onfocusout: e => { if (!it.contains(e.relatedTarget)) setTimeout(() => settle(box, it, time)); } }, h('input', { value: n, maxlength: 60, required: true, 'aria-label': 'اسم النوبة', class: 'nm' }), timePicker('', t, { required: true, label: 'الوقت المقرر' }), btn('', () => { it.remove(); mark(); }, { icon: 'close', cls: 'ghost small', title: 'حذف النوبة' })); box.append(it); return it; };
   App.schema.schedule.forEach(r => add(...r));
-  const time = it => it.querySelector('.tp input').value, pg = App.schema.pages.schedule;
-  const f = dirtyForm(async () => { await api('PUT', 'schedule', { rows: [...box.children].map(it => [it.querySelector('.nm').value, time(it)]) }); delete f.dataset.dirty; App.schema = await api('GET', 'schema'); toast('حُفظ جدول النوبات'); route(); }, box,
-    h('footer', { class: 'row' }, btn('حفظ الجدول', null, { type: 'submit', cls: 'main' }), btn('إضافة نوبة', () => { add().querySelector('.nm').focus(); mark(); }, { icon: 'plus' }), btn('ترتيب حسب الوقت', () => { [...box.children].sort((a, b) => time(a).localeCompare(time(b))).forEach(x => box.append(x)); mark(); }, { icon: 'clock', cls: 'ghost' })));
+  const pg = App.schema.pages.schedule;
+  const f = dirtyForm(async () => { await api('PUT', 'schedule', { rows: [...box.children].map(it => [it.querySelector('.nm').value, time(it)]).sort((a, b) => a[1].localeCompare(b[1])) }); delete f.dataset.dirty; App.schema = await api('GET', 'schema'); toast('حُفظ جدول النوبات'); route(); }, box,
+    h('footer', { class: 'row' }, btn('حفظ الجدول', null, { type: 'submit', cls: 'main' }), btn('إضافة نوبة', () => { add().querySelector('.nm').focus(); mark(); }, { icon: 'plus' })));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, pg.label), h('p', {}, pg.hint))), h('section', { class: 'narrow' }, f)];
 }

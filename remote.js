@@ -34,6 +34,23 @@ const Demo = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
+  /* التطبيق المثبت يبقى مفتوحًا أيامًا، فلا يعرف بالنسخة الجديدة إلا بالسؤال عنها. يُحدّث نفسه عند الرجوع إليه بعد غياب إن لم يكن فيه عمل لم يُحفظ، وإلا عرض زرًا */
+  const mine = () => [...document.querySelectorAll('script[src*="?v="], link[href*="?v="]')].map(e => (e.getAttribute('src') || e.getAttribute('href')).split('?v='));
+  let asked = 0, left = 0, bar = null;
+  const working = () => busy() || Object.keys(STATE.drafts || {}).length || Object.keys(DRAFTS).length;
+  async function fresh(back) {
+    if (document.hidden || !navigator.onLine || Date.now() - asked < 60000) return;
+    asked = Date.now();
+    const r = await fetch('version.json', { cache: 'no-store' }).catch(() => null), { files } = r?.ok ? await r.json().catch(() => ({})) : {};
+    if (!files || mine().every(([f, v]) => files[f]?.startsWith(v))) return;
+    /* محاولة واحدة لكل نسخة، حتى لا يتكرر التحديث إن بقي المحفوظ قديمًا */
+    const tag = files['app.js'] + files['app.css'], tried = sessionStorage.getItem('ayn-update') === tag;
+    const go = () => { sessionStorage.setItem('ayn-update', tag); location.reload(); };
+    if (back && !tried && !working()) return go();
+    bar ||= document.body.appendChild(h('div', { class: 'update noprint', role: 'status' }, h('span', {}, 'توجد نسخة أحدث من الموقع. احفظ ما تعمل عليه ثم حدّث.'), btn('تحديث', go, { cls: 'small main' })));
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else fresh(Date.now() - left > 300000); });
+  addEventListener('focus', () => fresh(false)); setInterval(() => fresh(false), 600000);
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn('sw', e));
   return { ...off, call, save, every: 30000 };
 })();
