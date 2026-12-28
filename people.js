@@ -48,10 +48,11 @@ async function studentsPage() {
   const draw = () => {
     const rows = shown(), tick = can.roster;
     info.textContent = `المعروض: ${rows.length}`;
-    head.replaceChildren(...[tick && h('th', {}), ...columns.map(([, l]) => h('th', {}, l)), !editing && h('th', {}, 'مؤشر الخطر'), h('th', {}, 'الحالة')].filter(Boolean));
+    head.replaceChildren(...[tick && h('th', {}), h('th', {}, 'التعداد'), ...columns.map(([, l]) => h('th', {}, l)), !editing && h('th', {}, 'مؤشر الخطر'), h('th', {}, 'الحالة')].filter(Boolean));
     pages.replaceChildren(...[pager(st, rows.length, SIZE, draw)].filter(Boolean));
-    body.replaceChildren(...rows.slice(st.page * SIZE, (st.page + 1) * SIZE).map(s => h('tr', { class: editing ? '' : 'click', onclick: e => { if (!editing && !e.target.closest('a,button,input,label')) location.hash = '#/student/' + s.id; } },
+    body.replaceChildren(...rows.slice(st.page * SIZE, (st.page + 1) * SIZE).map((s, i) => h('tr', { class: editing ? '' : 'click', onclick: e => { if (!editing && !e.target.closest('a,button,input,label')) location.hash = '#/student/' + s.id; } },
       tick && h('td', { class: 'pick1' }, h('input', { type: 'checkbox', checked: picked.has(s.id), 'aria-label': `تحديد ${s.name}`, onchange: e => { e.target.checked ? picked.add(s.id) : picked.delete(s.id); e.target.blur(); drawBar(); } })),
+      cell('التعداد', h('bdi', { class: 'num soft' }, st.page * SIZE + i + 1)),       // ترتيب المعروض، لا رقم محفوظ للطالب
       columns.map(([k, l]) => editing ? h('td', { 'data-l': l }, h('input', { value: value(s, k), dir: 'auto', class: k === 'name' ? 'nm' : k === 'number' ? 'num' : '', 'aria-label': `${l}: ${s.name}`, maxlength: LIMIT(k), list: ['number', 'name'].includes(k) ? null : 'hint-' + k, oninput: e => { edits.set(s.id, { ...edits.get(s.id), [k]: e.target.value }); clearTimeout(draw.t); draw.t = setTimeout(drawBar, 150); } }))
         : cell(l, k === 'name' ? h('a', { class: 'link', href: '#/student/' + s.id }, s.name) : k === 'number' && !s.number ? h('span', { class: 'soft' }, 'لم يُضف') : h('bdi', {}, value(s, k)))),
       !editing && cell('مؤشر الخطر', riskChip(s.risk)), cell('الحالة', !s.active ? 'خارج القوة' : s.resting ? 'في استراحة' : s.stage != null ? `عودة: ${App.schema.stages[s.stage]}` : 'تدريب كامل'))));
