@@ -62,7 +62,7 @@ async function dayPage() {
     return [h('tr', {}, nm ? h('td', { class: 'nm' }, nm) : head, h('td', { class: 'tm' }, t), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go noprint' },
       btn('تسجيل', e => act(e, async () => { if (!called()) { nm.focus(); throw new Error('اكتب اسم النوبة أولًا'); } if (!v().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().checkValidity()) { v().focus(); throw new Error(`اكتب وقت «${called()}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: called(), ...(planned ? { planned } : {}), actual: v().value, ...(n && n.value.trim() ? { notes: n.value.trim() } : {}) } }); delete drafts[key]; toast(`سُجلت نوبة ${called()}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` }))), n && under(n)];
   };
-  const extra = d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)), rest = new Set(d.on_break.map(b => b.number)).size;
+  const extra = d.records.filter(r => r.section === 'shifts' && !d.schedule.some(s => s[0] === r.data.type)), rest = new Set(d.on_break.map(b => b.number || b.name)).size;
   return [dayPaper(d, dayItems(d), pages.day.label), h('div', { class: 'noprint' }, h('div', { class: 'head' }, h('div', {}, h('h1', {}, pages.day.label), h('p', {}, longDate(d.date))),
     h('div', { class: 'stepper noprint' }, btn('', () => go(addDays(d.date, -1)), { icon: 'prev', title: 'اليوم السابق' }), h('input', { type: 'date', 'aria-label': 'التاريخ', value: d.date, onchange: e => { if (e.target.value) { e.target.blur(); go(e.target.value); } } }), btn('', () => go(addDays(d.date, 1)), { icon: 'next', title: 'اليوم التالي' }), d.date !== today() && btn('اليوم', () => go(today()))),
     can.print && btn('طباعة', () => printDialog('d' + d.date), { icon: 'print', cls: 'noprint' }),
@@ -74,7 +74,7 @@ async function dayPage() {
       (extra.length > 0 || open && S?.can_add) && [h('div', { class: 'sec-h more' }, h('h2', {}, 'نوبات إضافية')), open && S?.can_add && h('p', { class: 'soft noprint' }, 'اكتب اسم النوبة ووقتها ثم «تسجيل»، ويظهر لك سطر فارغ للنوبة التالية.'),
         h('table', { class: 'nobat' }, h('tbody', {}, extra.map(r => row([r.data.type, r.data.planned || ''])), open && S?.can_add && row(['نوبة إضافية', ''], true)))]),
     h('section', {}, h('h2', {}, 'موقف القوة'), d.strength ? [h('div', { class: 'force' }, [['القوة', d.strength], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', d.strength - rest - d.partial]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l)))),
-      d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', `${b.number} ${b.name}`), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
+      d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
       : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد. ', can.roster && h('a', { href: '#/students' }, 'إضافة الطلاب')))),
   h('section', {}, h('h2', {}, 'ملخص الأقسام'), Object.values(sections).map(s => {
     const rs = d.records.filter(r => r.section === s.key), ix = d.indexes.filter(i => i.key === s.key || (s.key === 'sports' && i.key === 'march')).map(i => i.value).filter(v => v != null);
@@ -229,7 +229,7 @@ async function breakPage() {
     figure('injuries', 'الإصابات الأكثر تكرارًا', '', [['أشرطة', 'bars', hb(b.injuries, b.total)], b.total && ['دائرة', 'chart', donut(b.injuries, optionsOf('breaks', 'injury'))]].filter(Boolean), ['الإصابة', 'العدد'], b.injuries),
     figure('btrend', 'الاستراحات عبر الأسابيع', 'حسب تاريخ بداية الأسبوع', [['خط', 'line', line(tr)], ['أعمدة', 'week', columns(tr)]], ['بداية الأسبوع', 'العدد'], b.total ? tr.map(t => [t.label, t.value]) : []),
     b.companies.length > 0 && unit('comp', 'الاستراحات حسب السرية', b.companies),
-    h('section', { class: 'wide' }, h('h2', {}, 'طلاب تكررت استراحاتهم'), b.top.length ? stackTable(['الطالب', 'الاستراحات', 'مجموع الأيام', 'أكثر إصابة', 'السبب الغالب'], b.top.map(t => h('tr', {}, cell('الطالب', studentLink(t.student_id, `${t.number} ${t.name}`)), cell('الاستراحات', t.count), cell('مجموع الأيام', t.days), cell('أكثر إصابة', t.same > 1 ? chip('bad', t.same === 2 ? `${t.injury} مرتين` : `${t.injury} ${t.same} مرات`) : t.injury), cell('السبب الغالب', t.cause)))) : h('p', { class: 'empty' }, 'لا يوجد تكرار في هذه الفترة.')))];
+    h('section', { class: 'wide' }, h('h2', {}, 'طلاب تكررت استراحاتهم'), b.top.length ? stackTable(['الطالب', 'الاستراحات', 'مجموع الأيام', 'أكثر إصابة', 'السبب الغالب'], b.top.map(t => h('tr', {}, cell('الطالب', studentLink(t.student_id, whoIs(t))), cell('الاستراحات', t.count), cell('مجموع الأيام', t.days), cell('أكثر إصابة', t.same > 1 ? chip('bad', t.same === 2 ? `${t.injury} مرتين` : `${t.injury} ${t.same} مرات`) : t.injury), cell('السبب الغالب', t.cause)))) : h('p', { class: 'empty' }, 'لا يوجد تكرار في هذه الفترة.')))];
 }
 
 /* ---------- التنبيهات: قسم لكل موضوع ---------- */

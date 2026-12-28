@@ -7,91 +7,75 @@ const riskChip = r => r ? chip(RISK[r.level][0] + ' dotty', RISK[r.level][1]) : 
 const RISK_NOTE = 'المؤشر تقدير أولي من تكرار الاستراحات وحِمل التدريب والراحة، ليساعد المدرب على الانتباه المبكر. القرار الطبي للعيادة.';
 
 async function studentsPage() {
-  const all = await api('GET', 'people'), st = STATE.people ||= { q: '', risk: '', company: '' }, can = App.schema.can, body = h('tbody'), info = h('p', { class: 'soft' });
+  const all = await api('GET', 'people'), st = STATE.people ||= { q: '', risk: '', company: '', page: 0 }, can = App.schema.can, extra = App.schema.student_fields || [], SIZE = 100;
+  const body = h('tbody'), head = h('tr'), info = h('p', { class: 'soft' }), bar = h('div', { class: 'selbar' }), pages = h('div'), picked = new Set(), edits = new Map(); let editing = false;
+  const columns = [...BASE, ...extra.map(f => ['f:' + f.key, f.label])], value = (s, k) => edits.get(s.id)?.[k] ?? (k.startsWith('f:') ? s.extra?.[k.slice(2)] || '' : s[k]);
   const n = l => all.filter(s => s.risk?.level === l).length;
-  const draw = () => {
-    const rows = all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || s.company === st.company)).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
-    info.textContent = `المعروض: ${rows.length}`;
-    body.replaceChildren(...rows.map(s => h('tr', { class: 'click', onclick: e => { if (!e.target.closest('a,button')) location.hash = '#/student/' + s.id; } }, cell('الرقم العسكري', s.number), cell('الاسم', h('a', { class: 'link', href: '#/student/' + s.id }, s.name)), cell('السرية', s.company), cell('الفصيل', s.platoon),
-      cell('مؤشر الخطر', riskChip(s.risk)), cell('الحالة', !s.active ? 'خارج القوة' : s.resting ? 'في استراحة' : s.stage != null ? `عودة: ${App.schema.stages[s.stage]}` : 'تدريب كامل'))));
+  const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || s.company === st.company)).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
+  /* الطالب كما يستلمه الخادم، مع ما تغيّر منه */
+  const full = (s, ch = {}) => ({ id: s.id, number: latin(ch.number ?? s.number).trim(), name: (ch.name ?? s.name).trim(), company: (ch.company ?? s.company).trim(), platoon: (ch.platoon ?? s.platoon).trim(), active: ch.active ?? !!s.active, extra: Object.fromEntries(extra.map(f => [f.key, (ch['f:' + f.key] ?? s.extra?.[f.key] ?? '').trim()]).filter(([, v]) => v)) });
+  const done = async msg => { delete box.dataset.dirty; toast(msg); App.schema = await api('GET', 'schema'); refresh(); };
+  const put = rows => api('PUT', 'students', { rows });
+  const drawBar = () => {
+    const list = shown(), every = list.length > 0 && list.every(s => picked.has(s.id)), sel = all.filter(s => picked.has(s.id)), k = sel.length;
+    const allBox = h('input', { type: 'checkbox', checked: every, 'aria-label': 'تحديد الكل', onchange: e => { list.forEach(s => e.target.checked ? picked.add(s.id) : picked.delete(s.id)); e.target.blur(); draw(); } }); allBox.indeterminate = !every && k > 0;
+    bar.classList.toggle('on', k > 0 || editing); box.toggleAttribute('data-dirty', k > 0 || editing);
+    bar.replaceChildren(...[h('label', { class: 'check' }, allBox, k ? `المحدد: ${k}` : 'تحديد الكل'),
+      k > 0 && btn('تعديل المحدد', () => bulk(sel), { cls: 'small' }), k > 0 && btn(sel.some(s => s.active) ? 'إخراج من القوة' : 'إعادة إلى القوة', e => act(e, async () => { const on = !sel.some(s => s.active); await put(sel.map(s => full(s, { active: on }))); await done(on ? 'أُعيدوا إلى القوة' : 'أُخرجوا من القوة'); }), { cls: 'small' }),
+      k > 0 && btn('حذف المحدد', e => { if (confirm(`حذف ${count(k, STU)} نهائيًا؟ من له استراحات مسجلة يبقى في الجدول خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }); }, { cls: 'small danger' }),
+      editing ? [btn(edits.size ? `حفظ التعديلات (${edits.size})` : 'حفظ التعديلات', e => act(e, async () => { if (edits.size) await put([...edits].map(([id, ch]) => full(all.find(s => s.id === id), ch))); await done('حُفظت التعديلات'); }), { cls: 'small main', disabled: !edits.size }), btn('إنهاء دون حفظ', () => { if (!edits.size || confirm('تجاهل التعديلات؟')) { edits.clear(); editing = false; draw(); } }, { cls: 'small ghost' })]
+        : btn('تعديل الجدول', () => { editing = true; draw(); }, { cls: 'small', icon: 'table' }), !editing && btn('أعمدة الجدول', () => columnsDialog(extra), { cls: 'small', icon: 'gear' })].flat().filter(Boolean));
   };
-  const tiles = [['high', 'خطر مرتفع'], ['medium', 'يحتاج انتباه'], ['low', 'منخفض']].map(([k, l]) => h('button', { type: 'button', class: 'tile ' + RISK[k][0], 'aria-pressed': st.risk === k, onclick: e => { st.risk = st.risk === k ? '' : k; tiles.forEach(t => t.setAttribute('aria-pressed', false)); e.currentTarget.setAttribute('aria-pressed', st.risk === k); draw(); } }, h('b', {}, n(k)), l));
-  const comps = [...new Set(all.map(s => s.company).filter(Boolean))];
+  const draw = () => {
+    const rows = shown(), tick = can.roster;
+    info.textContent = `المعروض: ${rows.length}`;
+    head.replaceChildren(...[tick && h('th', {}), ...columns.map(([, l]) => h('th', {}, l)), !editing && h('th', {}, 'مؤشر الخطر'), h('th', {}, 'الحالة')].filter(Boolean));
+    pages.replaceChildren(...[pager(st, rows.length, SIZE, draw)].filter(Boolean));
+    body.replaceChildren(...rows.slice(st.page * SIZE, (st.page + 1) * SIZE).map(s => h('tr', { class: editing ? '' : 'click', onclick: e => { if (!editing && !e.target.closest('a,button,input,label')) location.hash = '#/student/' + s.id; } },
+      tick && h('td', { class: 'pick1' }, h('input', { type: 'checkbox', checked: picked.has(s.id), 'aria-label': `تحديد ${s.name}`, onchange: e => { e.target.checked ? picked.add(s.id) : picked.delete(s.id); e.target.blur(); drawBar(); } })),
+      columns.map(([k, l]) => editing ? h('td', { 'data-l': l }, h('input', { value: value(s, k), dir: 'auto', class: k === 'name' ? 'nm' : k === 'number' ? 'num' : '', 'aria-label': `${l}: ${s.name}`, maxlength: { number: 30, name: 120, company: 60, platoon: 60 }[k] || 200, oninput: e => { edits.set(s.id, { ...edits.get(s.id), [k]: e.target.value }); clearTimeout(draw.t); draw.t = setTimeout(drawBar, 150); } }))
+        : cell(l, k === 'name' ? h('a', { class: 'link', href: '#/student/' + s.id }, s.name) : k === 'number' && !s.number ? h('span', { class: 'soft' }, 'لم يُضف') : h('bdi', {}, value(s, k)))),
+      !editing && cell('مؤشر الخطر', riskChip(s.risk)), cell('الحالة', !s.active ? 'خارج القوة' : s.resting ? 'في استراحة' : s.stage != null ? `عودة: ${App.schema.stages[s.stage]}` : 'تدريب كامل'))));
+    if (tick) drawBar();
+  };
+  function bulk(sel) {
+    const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const ch = Object.fromEntries(Object.entries(formOf(f)).filter(([, v]) => v.trim())); if (!Object.keys(ch).length) throw new Error('اكتب قيمة واحدة على الأقل'); await put(sel.map(s => full(s, ch))); d.close(); await done('حُفظت التعديلات'); }); } },
+      h('p', { class: 'gap' }, `يُكتب لـ ${count(sel.length, STU)}. الخانة التي تتركها فارغة لا تتغير.`), h('div', { class: 'form' }, columns.filter(([k]) => !['number', 'name'].includes(k)).map(([k, l]) => input(l, k, 'text', { required: false, maxlength: k.startsWith('f:') ? 200 : 60 }))), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }))), d = dialog('تعديل المحدد', f);
+  }
+  const tiles = [['high', 'خطر مرتفع'], ['medium', 'يحتاج انتباه'], ['low', 'منخفض']].map(([k, l]) => h('button', { type: 'button', class: 'tile ' + RISK[k][0], 'aria-pressed': st.risk === k, onclick: e => { st.risk = st.risk === k ? '' : k; st.page = 0; tiles.forEach(t => t.setAttribute('aria-pressed', false)); e.currentTarget.setAttribute('aria-pressed', st.risk === k); draw(); } }, h('b', {}, n(k)), l));
+  const comps = [...new Set(all.map(s => s.company).filter(Boolean))], search = h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value.trim(); st.page = 0; draw(); } });
+  const box = h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', search), comps.length > 0 && h('label', {}, 'السرية', h('select', { onchange: e => { st.company = e.target.value; st.page = 0; draw(); } }, h('option', { value: '' }, 'الكل'), comps.map(c => h('option', { value: c, selected: c === st.company }, c)))), info), can.roster && bar,
+    h('div', { class: 'scroll' }, h('table', { class: 'stack sheet' }, h('thead', {}, head), body)), pages]
+    : can.roster ? h('div', { class: 'start' }, h('div', { class: 'orb' }, icon('people')), h('h2', {}, 'ابدأ بإضافة الطلاب'), h('p', {}, 'اختر كشف الأسماء بأي صيغة: Excel أو Word أو PDF أو صورة، ويُرتب لك تلقائيًا.'), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main big' })) : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد.'));
   draw();
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, App.schema.pages.students.label), h('p', {}, `على القوة: ${all.filter(s => s.active).length}`)),
     can.roster && [btn('إضافة طالب', () => editStudent(null), { icon: 'plus' }), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main' })]),
-  all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE)],
-  h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value.trim(); draw(); } })), comps.length > 0 && h('label', {}, 'السرية', h('select', { onchange: e => { st.company = e.target.value; draw(); } }, h('option', { value: '' }, 'الكل'), comps.map(c => h('option', { value: c, selected: c === st.company }, c)))), info),
-    h('div', { class: 'scroll' }, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الرقم العسكري', 'الاسم', 'السرية', 'الفصيل', 'مؤشر الخطر', 'الحالة'].map(x => h('th', {}, x)))), body))]
-    : h('p', { class: 'empty' }, can.roster ? 'استورد كشف الطلاب من Excel أو Word أو PDF أو PowerPoint لتبدأ.' : 'لم تُضف أسماء الطلاب بعد.'))];
+  all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE)], box];
+}
+/* أعمدة إضافية يختارها المستخدم: إضافة وتسمية وحذف */
+function columnsDialog(fields) {
+  const list = h('div', { class: 'collist' }), add = f => { const i = h('input', { value: f.label || '', maxlength: 40, required: true, 'aria-label': 'اسم العمود' }), row = h('div', { 'data-key': f.key }, i, btn('', () => { if (!f.key || confirm(`حذف عمود «${f.label}» وكل ما كُتب فيه لجميع الطلاب؟ يُنفذ عند الحفظ.`)) { row.remove(); d.dispatchEvent(new Event('input')); } }, { icon: 'close', cls: 'ghost', title: 'حذف العمود' })); list.append(row); return i; };
+  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await api('PUT', 'students/fields', { fields: [...list.children].map(r => ({ ...(r.dataset.key ? { key: r.dataset.key } : {}), label: r.firstChild.value.trim() })) }); d.close(); toast('حُفظت الأعمدة'); App.schema = await api('GET', 'schema'); refresh(); }); } },
+    h('p', { class: 'gap' }, 'الرقم العسكري والاسم والسرية والفصيل أعمدة ثابتة. أضف ما تحتاجه معها، مثل الرتبة أو الهاتف. يراها كل من له صلاحية فتح الطلاب.'), list, btn('إضافة عمود', () => add({}).focus(), { icon: 'plus' }), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+  fields.forEach(add); const d = dialog('أعمدة جدول الطلاب', f);
 }
 function editStudent(s) {
-  const active = h('input', { type: 'checkbox', checked: s ? !!s.active : true });
-  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const v = formOf(f); if (s) await api('PUT', 'students/' + s.id, { ...v, active: active.checked }); else { const r = await api('POST', 'students', { rows: [v] }); if (!r.added) throw new Error('الرقم مستخدم لطالب آخر'); } d.close(); toast('حُفظ الطالب'); App.schema = await api('GET', 'schema'); refresh(); }); } },
-    h('div', { class: 'form' }, input('الرقم العسكري', 'number', 'text', { value: s?.number }), input('الاسم', 'name', 'text', { value: s?.name }), input('السرية', 'company', 'text', { value: s?.company, required: false }), input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), s && h('label', { class: 'check' }, active, 'على القوة')), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
+  const active = h('input', { type: 'checkbox', checked: s ? !!s.active : true }), extra = App.schema.student_fields || [];
+  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
+    const v = formOf(f), row = { number: latin(v.number).trim(), name: v.name, company: v.company, platoon: v.platoon, extra: Object.fromEntries(extra.map(x => [x.key, v['f:' + x.key].trim()]).filter(([, t]) => t)) };
+    if (s) await api('PUT', 'students/' + s.id, { ...row, active: active.checked }); else { const r = await api('POST', 'students', { rows: [row] }); if (!r.added) throw new Error('الرقم مستخدم لطالب آخر'); }
+    d.close(); toast('حُفظ الطالب'); App.schema = await api('GET', 'schema'); refresh();
+  }); } },
+    h('div', { class: 'form' }, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), input('السرية', 'company', 'text', { value: s?.company, required: false }), input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
+    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => { if (confirm(`حذف ${s.name} نهائيًا؟ إن كانت له استراحات مسجلة يبقى خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'له استراحات مسجلة، فأصبح خارج القوة'); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }); }, { cls: 'danger' })));
   const d = dialog(s ? 'تعديل طالب' : 'إضافة طالب', f);
-}
-
-/* ---------- الاستيراد: قراءة، ثم مراجعة وتعديل، ثم اعتماد ---------- */
-function importDialog(existing) {
-  const file = h('input', { type: 'file', accept: '.pdf,.docx,.xlsx,.pptx,.csv,.txt,.doc,.xls,.ppt' }), msg = h('p', { class: 'err', role: 'alert' }), t = h('textarea', { rows: 5, placeholder: '1001\tالاسم\tالسرية الأولى\tالفصيل الثاني', 'aria-label': 'لصق الكشف' });
-  const read = async () => {
-    msg.textContent = ''; const f = file.files[0]; if (!f) return;
-    if (f.size > 10485760) { msg.textContent = 'الملف أكبر من 10 ميجابايت'; return; }
-    drop.classList.add('busy'); label.textContent = `تُقرأ الأسماء من ${f.name}`;
-    try { const r = await api('POST', 'students/parse', f, { 'X-Filename': encodeURIComponent(f.name) }); d.close(); reviewImport(r.rows, existing, f.name); } catch (x) { msg.textContent = x.message; } finally { drop.classList.remove('busy'); label.textContent = 'اختر ملفًا أو اسحبه إلى هنا'; file.value = ''; }
-  };
-  file.addEventListener('change', read);
-  const label = h('b', {}, 'اختر ملفًا أو اسحبه إلى هنا');
-  const drop = h('label', { class: 'drop', ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) { file.files = e.dataTransfer.files; read(); } } }, icon('upload'), label, h('span', {}, 'Excel أو Word أو PowerPoint أو PDF أو CSV'), file);
-  const d = dialog('استيراد الطلاب', h('div', { class: 'body' }, h('p', {}, 'تقرأ المنصة الرقم العسكري والاسم والسرية والفصيل، ثم تعرضها عليك للتعديل. لا يُضاف أحد قبل اعتمادك.'), drop, msg,
-    h('details', {}, h('summary', {}, 'أو الصق من Excel مباشرة'), t, btn('مراجعة ما لصقته', () => {
-      const rows = t.value.split('\n').map(l => l.split(/\t|,|،|;/).map(x => x.trim())).filter(r => r[0] && r[1]).map(([number, name, company = '', platoon = '']) => ({ number: latin(number), name, company, platoon }));
-      if (!rows.length) { msg.textContent = 'اكتب في كل سطر الرقم ثم الاسم'; return; }
-      t.value = ''; d.close(); reviewImport(rows, existing, 'اللصق');
-    }))), { wide: true });
-}
-function reviewImport(rows, existing, from) {
-  const have = new Set(existing.map(s => s.number)), body = h('tbody'), sum = h('p', { role: 'status' }), upd = h('input', { type: 'checkbox', onchange: () => check() }), onlyBad = h('input', { type: 'checkbox', onchange: () => check() });
-  const add = r => {
-    const f = (k, l) => h('td', { 'data-l': l }, h('input', { value: r[k] || '', 'data-k': k, 'aria-label': l, maxlength: 120 }));
-    const tr = h('tr', { 'data-item': true }, h('td', { 'data-l': 'النتيجة', class: 'state' }), f('number', 'الرقم العسكري'), f('name', 'الاسم'), f('company', 'السرية'), f('platoon', 'الفصيل'), h('td', { class: 'go' }, btn('', () => { tr.remove(); check(); }, { icon: 'close', cls: 'ghost small', title: 'إزالة السطر' })));
-    body.append(tr); return tr;
-  };
-  const val = (tr, k) => tr.querySelector(`[data-k=${k}]`).value.trim();
-  let ready = 0;
-  const check = () => {
-    const seen = {}, c = { good: 0, upd: 0, skip: 0, bad: 0 };
-    for (const tr of body.rows) seen[val(tr, 'number')] = (seen[val(tr, 'number')] || 0) + 1;
-    for (const tr of body.rows) {
-      const num = val(tr, 'number');
-      const [k, cls, l] = !num ? ['bad', 'bad', 'ينقصه الرقم'] : !val(tr, 'name') ? ['bad', 'bad', 'ينقصه الاسم'] : seen[num] > 1 ? ['bad', 'bad', 'رقم مكرر'] : have.has(latin(num)) ? (upd.checked ? ['upd', 'warn', 'سيُحدّث'] : ['skip', '', 'مسجل سابقًا']) : ['good', 'good', 'جديد'];
-      c[k]++; tr.dataset.k = k; tr.firstChild.replaceChildren(chip(cls, l)); tr.hidden = onlyBad.checked && k !== 'bad';
-    }
-    ready = c.good + c.upd;
-    sum.textContent = `جديد: ${c.good}، سيُحدّث: ${c.upd}، مسجل سابقًا: ${c.skip}، يحتاج تصحيحًا: ${c.bad}`;
-    save.disabled = !ready || c.bad > 0; save.lastChild.textContent = c.bad ? 'صحح الأسطر الناقصة أولًا' : `اعتماد ${count(ready, W.stu)}`;
-  };
-  const save = btn('اعتماد', e => act(e, async () => {
-    const out = [...body.rows].filter(tr => ['good', 'upd'].includes(tr.dataset.k)).map(tr => ({ number: latin(val(tr, 'number')), name: val(tr, 'name'), company: val(tr, 'company'), platoon: val(tr, 'platoon') }));
-    const r = await api('POST', 'students', { rows: out, update: upd.checked });
-    d.close(); toast(`أُضيف ${r.added}${r.updated ? `، وحُدّث ${r.updated}` : ''}`); App.schema = await api('GET', 'schema'); refresh();
-  }), { cls: 'main' });
-  const all = (k, l) => h('label', { class: 'field' }, h('span', {}, `${l} للجميع`), h('input', { placeholder: 'تُكتب في كل الأسطر', onchange: e => { if (e.target.value.trim()) { for (const tr of body.rows) tr.querySelector(`[data-k=${k}]`).value = e.target.value.trim(); check(); } } }));
-  rows.forEach(add);
-  body.addEventListener('input', check);
-  const d = dialog(`مراجعة ${rows.length} من ${from}`, h('div', { class: 'body' }, h('div', { class: 'form' }, all('company', 'السرية'), all('platoon', 'الفصيل')), h('div', { class: 'opts' }, h('label', { class: 'check' }, upd, 'تحديث بيانات المسجلين سابقًا'), h('label', { class: 'check' }, onlyBad, 'عرض ما يحتاج تصحيحًا فقط')), sum,
-    h('div', { class: 'scroll tall' }, h('table', { class: 'stack edit' }, h('thead', {}, h('tr', {}, ['النتيجة', 'الرقم العسكري', 'الاسم', 'السرية', 'الفصيل', ''].map(x => h('th', {}, x)))), body)),
-    h('footer', {}, save, btn('إضافة سطر', () => { add({}).querySelector('input').focus(); check(); }, { icon: 'plus' }))), { wide: true });
-  d.dispatchEvent(new Event('input'));
-  check();
 }
 
 /* ---------- ملف الطالب ---------- */
 async function studentPage(id) {
   const p = await api('GET', 'people/' + id), s = p.student, stages = App.schema.stages, A = { approve: 'انتقل إلى', back: 'أُعيد إلى', request: 'طُلب الانتقال من', refuse: 'رُفض الانتقال من' };
   const events = [...p.breaks.map(b => ({ at: b.date, cls: 'bad', t: `استراحة: ${b.data.injury}`, d: `${count(b.data.days, W.day)}، السبب المرجح: ${b.data.cause}`, r: b })), ...p.log.map(l => ({ at: l.at, cls: l.action === 'approve' ? 'good' : 'warn', t: `${A[l.action]} «${stages[l.stage]}»`, d: `${l.who}${l.note ? '. ' + l.note : ''}` }))].sort((a, b) => b.at.localeCompare(a.at));
-  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, s.name), h('p', {}, `الرقم العسكري ${s.number}${unitOf(s) ? '، ' + unitOf(s) : ''}`)), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
+  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, s.name), h('p', {}, [s.number ? `الرقم العسكري ${s.number}` : 'لم يُضف رقمه العسكري', unitOf(s), ...(App.schema.student_fields || []).map(f => s.extra?.[f.key] && `${f.label}: ${s.extra[f.key]}`)].filter(Boolean).join('، '))), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
     App.schema.sections.breaks.can_add && btn('تسجيل استراحة', () => openRecord(App.schema.sections.breaks, null, { student_id: s.id }), { icon: 'plus' }), App.schema.can.roster && btn('تعديل البيانات', () => editStudent(s), { cls: 'main' })),
   h('div', { class: 'two half' }, h('section', {}, h('h2', {}, 'مؤشر خطر الإصابة'), p.risk ? [h('div', { class: 'riskbox' }, ring(p.risk.score, 'المؤشر'), riskChip(p.risk)), p.risk.reasons.length ? h('ul', { class: 'why' }, p.risk.reasons.map(r => h('li', {}, r))) : h('p', {}, 'لا توجد عوامل خطر مسجلة.')] : h('p', {}, 'الطالب خارج القوة.'), h('p', { class: 'soft' }, RISK_NOTE)),
     h('section', {}, h('h2', {}, App.schema.pages.returns.label), p.plan ? planCard(p.plan, true) : h('p', { class: 'empty' }, 'لا توجد خطة عودة مفتوحة.'))),

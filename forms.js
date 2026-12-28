@@ -3,6 +3,8 @@ const RATES = ['ضعيف', 'مقبول', 'جيد', 'جيد جدًا', 'ممتا�
 const FILTER = { shifts: 'type', lectures: 'kind', meals: 'meal', sports: 'source', rest: 'done', open: 'activity', breaks: 'injury', suggestions: 'status' };
 const TONE = { 'سليمة': 'good', 'سليمة مع ملاحظة': 'warn', 'غير سليمة': 'bad', 'كافية': 'good', 'ناقصة': 'warn', 'ناقصة جدًا': 'bad', 'نُفذت': 'good', 'نُفذت جزئيًا': 'warn', 'لم تُنفذ': 'bad', 'مناسب': 'good', 'مرهق': 'bad', 'أقل من المطلوب': 'warn', 'نُفذ': 'good', 'معتمد': 'good', 'قيد الدراسة': 'warn' };
 const latin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+/* الرقم ثم الاسم، والاسم وحده لمن لم يُضف رقمه */
+const whoIs = s => `${s.number} ${s.name}`.trim();
 const unitOf = s => [s.company, s.platoon].filter(Boolean).join('، ');
 let pwId = 0;
 /* خانة كلمة المرور: مخفية حتى يُضغط زر العين */
@@ -79,7 +81,7 @@ function sortable(box, changed) {
 /* ---------- السجلات ---------- */
 function show(f, r) {
   const v = r.data[f.key];
-  if (f.type === 'student') return `${r.student.number} ${r.student.name}`;
+  if (f.type === 'student') return whoIs(r.student);
   if (f.when && r.data[f.when[0]] !== f.when[1]) return h('span', { class: 'soft' }, 'لا ينطبق');
   if (v == null || v === '') return h('span', { class: 'soft' }, 'لم يُسجل');
   if (f.type === 'rate') return h('span', { class: 'pips', role: 'img', 'aria-label': RATES[v - 1], title: RATES[v - 1] }, [1, 2, 3, 4, 5].map(i => h('i', { class: i <= v ? 'on' : '' })));
@@ -95,7 +97,7 @@ function control(f, v, ro, data) {
     return h('select', base, h('option', { value: '' }, 'اختر'), [...new Set([...opts, ...(v ? [v] : [])])].map(o => h('option', { value: o, selected: o === v }, o)));
   }
   if (f.type === 'student') {
-    const name = s => `${s.number} ${s.name}`, all = App.schema.students, cur = all.find(s => s.id === v);
+    const name = whoIs, all = App.schema.students, cur = all.find(s => s.id === v);
     return [h('input', { ...base, list: 'stu', autocomplete: 'off', value: cur ? name(cur) : '', placeholder: 'اكتب الرقم أو الاسم' }), h('datalist', { id: 'stu' }, all.filter(s => s.active).map(s => h('option', { value: name(s) }, unitOf(s))))];
   }
   return h('input', { ...base, type: f.type === 'int' ? 'number' : f.type, inputmode: f.type === 'int' ? 'numeric' : null, min: f.min, max: f.max, maxlength: f.type === 'text' ? 200 : null, value: v ?? '' });
@@ -122,7 +124,7 @@ function openRecord(sec, r, preset = {}, locked = false) {
       for (const f of sec.fields) {
         const el = form.elements[f.key]; if (!el || boxes[f.key]?.hidden) continue;
         let v = el.value; if (v === '') continue;
-        if (f.type === 'student') { v = App.schema.students.find(s => `${s.number} ${s.name}` === v.trim())?.id; if (!v) throw new Error('اختر الطالب من القائمة. إن لم يكن موجودًا أضفه من صفحة الطلاب'); }
+        if (f.type === 'student') { v = App.schema.students.find(s => whoIs(s) === v.trim())?.id; if (!v) throw new Error('اختر الطالب من القائمة. إن لم يكن موجودًا أضفه من صفحة الطلاب'); }
         out[f.key] = ['int', 'rate'].includes(f.type) ? +v : v;
       }
       const big = [...picker.files].find(f => f.size > 10485760);
