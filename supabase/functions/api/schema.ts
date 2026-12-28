@@ -40,17 +40,20 @@ export function parseDate(v: any, label = 'التاريخ'): string {
   return v;
 }
 
-/** قوة السرايا: عدد لكل سرية، أو null لما لم يُكتب */
-export type Counts = Record<string, number | null>;
-export function cleanCounts(v: any): Counts {
-  if (!isObj(v) || !Object.keys(v).every(k => COMPANIES.some(c => c[0] === k))) throw new Bad('سرية غير معروفة');
-  return Object.fromEntries(COMPANIES.map(([k, label]) => {
-    const n = v[k] ?? null;
-    if (n !== null && !(Number.isInteger(n) && n >= 0 && n <= 9999)) throw new Bad(`اكتب قوة سرية ${label} رقمًا من 0 إلى 9999`);
-    return [k, n];
-  }));
+/** سرية الطالب مهما كُتب اسمها: بهمزة أو دونها، ومع كلمة «سرية» أو دونها. وما لا يُعرف: other. مثلها companyKey في people.js */
+const COMPANY_WORDS: Record<string, string> = { 'ابوبكر': 'abubakr', 'ابيبكر': 'abubakr', 'ابوبكرالصديق': 'abubakr', 'عمر': 'omar', 'عمربنالخطاب': 'omar', 'عثمان': 'othman', 'عثمانبنعفان': 'othman' };
+export function companyKey(name: string): string {
+  const words = name.replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}]+/u).filter(Boolean).map(w => w === 'ابن' ? 'بن' : w);
+  if (/^(ال)?سريه$/.test(words[0] ?? '')) words.shift();
+  return COMPANY_WORDS[words.join('')] ?? 'other';
 }
-export const sameCounts = (a: Counts, b: Counts) => COMPANIES.every(([k]) => (a[k] ?? null) === (b[k] ?? null));
+/** عدد من هم على القوة في كل سرية */
+export type Counts = Record<string, number>;
+export function countCompanies(list: Iterable<{ company: string; active: number | boolean }>): Counts {
+  const out: Counts = Object.fromEntries([...COMPANIES.map(c => c[0]), 'other'].map(k => [k, 0]));
+  for (const s of list) if (s.active) out[companyKey(s.company)]++;
+  return out;
+}
 
 /* ---------- الصلاحيات ----------
    في كل قسم: read يطّلع، add يضيف، edit يعدل، del يحذف ما أضافه، field.القسم.الخانة ما يكتبه بيده. الاقتراح لا يُعدل بعد إرساله */
@@ -64,7 +67,7 @@ const sectionPerms = (k: string, ms: string[]) => [...ms.filter(m => !(m === 'ed
 /* ما لا تعمل الصلاحية دونه */
 export const NEEDS: Record<string, string[]> = {
   day: ['read.shifts'], daily: ['read.shifts'], week: ['read.breaks'], breakstats: ['read.breaks'], students: ['read.breaks'], returns: ['read.breaks'],
-  export: ['browse'], act: ['alerts'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], strength: ['day'], review: ['read.suggestions'], arrange: ['week'],
+  export: ['browse'], act: ['alerts'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], review: ['read.suggestions'], arrange: ['week'],
   ...Object.fromEntries(keys.flatMap(k => ['add', 'edit', 'del'].map(m => [`${m}.${k}`, [`read.${k}`, ...(m === 'add' ? MUST[k].map(x => `field.${k}.${x}`) : [])]]))),
 };
 const ALL_PERMS = new Set([...Object.keys(PERMS), ...keys.flatMap(k => sectionPerms(k, modes))]);
