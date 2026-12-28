@@ -26,6 +26,6 @@
 
 جميع الحقوق محفوظة © 2026 | سالم عبدالوهاب الفدامه
 
-مكونات خارجية بتراخيصها: [Pyodide](https://github.com/pyodide/pyodide) (MPL-2.0)، وpdf.js وTesseract.js (Apache-2.0، داخل مجلد vendor)، وخطا Reem Kufi وIBM Plex Sans Arabic (OFL، داخل مجلد fonts).
+مكونات خارجية بتراخيصها: [Pyodide](https://github.com/pyodide/pyodide) (MPL-2.0)، وpdf.js وTesseract.js (Apache-2.0) وfontkit (MIT)، وكلها داخل مجلد vendor، وخطا Reem Kufi وIBM Plex Sans Arabic (OFL، داخل مجلد fonts).
 
 بعد تعديل أي ملف شغّل `python3 stamp.py` قبل الرفع، وإلا لن تصل النسخة الجديدة إلى المتصفحات.
