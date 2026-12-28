@@ -64,6 +64,9 @@ const dayName = s => fmt(s, { weekday: 'long' });
 const stamp = s => `${shortDate(s.slice(0, 10))}، ${s.slice(11, 16)}`;
 const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
+/* مدة النوبة، ومتوسط وقت تنفيذها: منتصف ما بين البداية والانتهاء. ما ينتهي بعد منتصف الليل يُحسب من اليوم التالي */
+const lasted = d => (mins(d.ended) - mins(d.actual) + 1440) % 1440;
+const midTime = d => { if (!d?.actual || !d.ended) return ''; const m = Math.round(mins(d.actual) + lasted(d) / 2) % 1440; return `${pad(m / 60 | 0)}:${pad(m % 60)}`; };
 /* عدّ عربي سليم: [مفرد، مثنى، جمع، تمييز] */
 const count = (n, [one, two, few, many]) => n === 0 ? `لا ${many}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
 const W = { brk: ['استراحة واحدة', 'استراحتان', 'استراحات', 'استراحة'], day: ['يوم واحد', 'يومان', 'أيام', 'يوم'], min: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],

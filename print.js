@@ -111,8 +111,10 @@ const part = (title, ...x) => h('div', { class: 'pr-p' }, h('h2', {}, title), x)
 /* بيانات الفقرة كما تُكتب في ملف Excel. النغمة تلوّن الخلية */
 const sheets = (el, ...list) => el && Object.assign(el, { sheets: list.filter(Boolean).map(([name, head, rows]) => ({ name, head, rows })) });
 const toned = (v, by = v) => ({ v, tone: by == null ? null : by >= 85 ? 'good' : by >= 70 ? 'ok' : by >= 50 ? 'warn' : 'bad' });
-const shiftRow = r => { const s = shiftState(r), t = r?.data || {}; return [t.actual, { v: s[1], tone: s[0] || null }, t.contents, t.notes]; };
-const SHIFT_HEAD = ['النوبة', 'المقرر', 'الفعلي', 'الحالة', 'مكونات النوبة', 'ملاحظات'];
+const shiftRow = r => { const s = shiftState(r), t = r?.data || {}; return [t.actual, t.ended, midTime(t), { v: s[1], tone: s[0] || null }, t.contents, t.notes]; };
+const SHIFT_HEAD = ['النوبة', 'المقرر', 'البداية', 'الانتهاء', 'متوسط التنفيذ', 'الحالة', 'مكونات النوبة', 'ملاحظات'];
+/* متوسط وقت التنفيذ */
+const mean = text => { const p = pill(text); p.dataset.mean = '1'; return p; };
 /* حالة تنفيذ النوبة، تُميز عن مكوناتها */
 const state = (text, cls) => { const p = pill(text, cls); p.dataset.state = '1'; return p; };
 const pill = (text, cls = '') => h('span', { class: 'pill ' + cls }, arabic(text));
@@ -167,13 +169,13 @@ function weekPaper(w, x) {
 function dayPaper(d, items, full) {
   const key = 'd' + d.date, secs = App.schema.sections, rows = items.map(x => ({ ...x, from: x.r?.data.planned || x.planned }));
   const st = rows.filter(x => x.r).map(x => shiftState(x.r)), n = c => st.filter(s => s[0] === c).length, rest = new Set(d.on_break.map(b => b.number || b.name)).size;
-  const pills = x => { const s = shiftState(x.r), t = x.r?.data; return [x.r && state(`${s[1]}${t.actual ? ` (${clock(t.actual)})` : ''}`, { good: 'ok', warn: 'warn', bad: 'bad' }[s[0]]), (t?.contents || '').split(/[،,\n]/).map(c => c.trim()).filter(Boolean).map(c => pill(c)), t?.notes && h('span', { class: 'nq' }, h('b', {}, 'ملاحظة: '), h('span', {}, arabic(t.notes)))]; };
+  const pills = x => { const s = shiftState(x.r), t = x.r?.data; return [x.r && state(`${s[1]}${t.actual ? ` (${clock(t.actual)}${t.ended ? ` إلى ${clock(t.ended)}` : ''})` : ''}`, { good: 'ok', warn: 'warn', bad: 'bad' }[s[0]]), midTime(t) && mean(`المتوسط ${clock(midTime(t))}`), (t?.contents || '').split(/[،,\n]/).map(c => c.trim()).filter(Boolean).map(c => pill(c)), t?.notes && h('span', { class: 'nq' }, h('b', {}, 'ملاحظة: '), h('span', {}, arabic(t.notes)))]; };
   const did = ['lectures', 'sports', 'meals', 'rest', 'open'].filter(k => secs[k]).map(k => [secs[k], d.records.filter(r => r.section === k)]).filter(([, rs]) => rs.length);
   const ix = d.indexes.filter(i => i.value != null), avg = ix.length ? Math.round(ix.reduce((a, i) => a + i.value, 0) / ix.length) : null, three = d.indexes.map((v, i) => i % 3 ? null : [v, d.indexes[i + 1], d.indexes[i + 2]]).filter(Boolean);
   const level = i => i ? [h('td', { class: 'nm' }, i.label), h('td', { class: 'v' }, i.value == null ? '' : arabic(i.value)), h('td', { class: levelTone(i.value) }, i.value == null ? 'لم يُسجل' : grade(i.value)[1])] : [h('td'), h('td'), h('td')];
   const page = paper(banner(full || App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`, 'تقرير يومي'),
     cards([full && [avg ?? '', 'مستوى اليوم', avg == null ? '' : grade(avg)[1], true], [rows.length, 'نوبات اليوم'], [n('good'), 'نُفذت في الوقت'], [n('warn'), 'متأخرة أو جزئية', '', n('warn') > 0], [n('bad'), 'لم تُنفذ', '', n('bad') > 0], d.strength > 0 && [d.strength - rest - d.partial, 'طالبًا جاهزًا', `من ${d.strength}`], d.strength > 0 && [rest, 'في استراحة', '', rest > 0]]),
-    sheets(part('سير اليوم', dayFlow(rows.map(x => [clock(x.from), x.name, pills(x)])), h('p', { class: 'pr-k' }, arabic(`الوقت بين القوسين هو الوقت الفعلي. التأخر حتى ${count(App.brand.late, W.min)} يُعد في الوقت.`))), ['النوبات', SHIFT_HEAD, rows.map(x => [x.name, x.from, ...shiftRow(x.r)])]),
+    sheets(part('سير اليوم', dayFlow(rows.map(x => [clock(x.from), x.name, pills(x)])), h('p', { class: 'pr-k' }, arabic(`${rows.some(x => midTime(x.r?.data)) ? 'بين القوسين وقت بداية النوبة وانتهائها، والمتوسط منتصف ما بينهما.' : 'الوقت بين القوسين هو الوقت الفعلي.'} التأخر حتى ${count(App.brand.late, W.min)} يُعد في الوقت.`))), ['النوبات', SHIFT_HEAD, rows.map(x => [x.name, x.from, ...shiftRow(x.r)])]),
     full && sheets(part('مستوى كل جانب', h('table', {}, h('thead', {}, h('tr', {}, [0, 1, 2].map(() => ['الجانب', 'من ١٠٠', 'التقدير'].map(t => h('th', {}, t))))), h('tbody', {}, three.map(p => h('tr', {}, p.map(level))))), h('p', { class: 'pr-k' }, arabic(`مستوى اليوم متوسط الجوانب المسجلة. ${LEVELS}`))), ['مستوى الجوانب', ['الجانب', 'من 100', 'التقدير'], d.indexes.map(i => [i.label, toned(i.value), i.value == null ? 'لم يُسجل' : grade(i.value)[1]])]),
     did.length > 0 && sheets(part('ما نُفذ اليوم', h('div', { class: 'pr-l plain' }, did.map(([s, rs]) => h('div', {}, h('b', {}, s.label), h('span', {}, arabic(describe(s.key, rs))))))), ['ما نُفذ اليوم', ['القسم', 'التفاصيل'], did.map(([s, rs]) => [s.label, describe(s.key, rs)])]),
     d.on_break.length > 0 && sheets(part('طلاب في استراحة', h('div', { class: 'pr-l' }, d.on_break.map(b => h('div', {}, h('b', {}, arabic(whoIs(b))), h('span', {}, arabic(`${b.injury}، حتى ${shortDate(b.until)}`)))))), ['في استراحة', ['الرقم', 'الاسم', 'الفصيل', 'الحالة', 'حتى'], d.on_break.map(b => [String(b.number ?? ''), b.name, b.platoon, b.injury, b.until])]),
