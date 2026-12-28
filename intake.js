@@ -37,7 +37,7 @@ function importDialog(existing) {
     const found = detect.analyze(grids, { known, fields: App.schema.student_fields || [], memory: headMemory.get(), ocr });
     if (gone) return;
     if (!found.rows.length && !found.left.length) throw new Error('لم أجد أسماء في الملف. تأكد أنه الكشف الصحيح');
-    d.close(); reviewImport(found, existing, { names, ocr, detect });
+    d.close(); reviewImport(found, existing, { names, ocr, detect, company: company.value.trim() });
   };
   const read = async list => {
     list = [...list]; if (!list.length || drop.classList.contains('busy')) return;
@@ -59,7 +59,8 @@ function importDialog(existing) {
   file.addEventListener('change', () => read(file.files)); shot.addEventListener('change', () => read(shot.files));
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); }); drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); read(e.dataTransfer.files); });
-  const body = h('div', { class: 'body', oninput: e => e.stopPropagation() }, drop, msg, h('div', { class: 'ways' }, btn('تصوير ورقة', () => shot.click(), { icon: 'camera' }), btn('لصق جدول', () => { box.hidden = !box.hidden; if (!box.hidden) area.focus(); }, { icon: 'note' }), shot), box,
+  const company = h('input', { maxlength: LIMIT('company'), placeholder: 'اختر أو اكتب، أو اتركها فارغة', autocomplete: 'off' });
+  const body = h('div', { class: 'body', oninput: e => e.stopPropagation() }, h('div', { class: 'unit1' }, h('label', { class: 'field' }, h('span', {}, 'سرية طلاب هذا الملف (اختياري)'), company), quickValues('company', existing, company)), drop, msg, h('div', { class: 'ways' }, btn('تصوير ورقة', () => shot.click(), { icon: 'camera' }), btn('لصق جدول', () => { box.hidden = !box.hidden; if (!box.hidden) area.focus(); }, { icon: 'note' }), shot), box,
     h('ul', { class: 'promise' }, ['يتعرف على الاسم والرقم العسكري والسرية والفصيل أينما كانت في الملف.', 'لا يأخذ الرقم المدني أو الهاتف أو التسلسل على أنه رقم عسكري.', 'يُقرأ الملف داخل جهازك ولا يُرفع، ولا يُضاف أحد قبل اعتمادك.'].map(t => h('li', {}, icon('check'), t))));
   const d = dialog('استيراد الطلاب', body, { wide: true, onclose: () => { gone = true; } });
   d.classList.add('intake');
@@ -67,9 +68,9 @@ function importDialog(existing) {
   rest();
 }
 
-function reviewImport(found, existing, { names, ocr, detect }) {
+function reviewImport(found, existing, { names, ocr, detect, company }) {
   const { nameKey, fold } = detect, fields = App.schema.student_fields || [], st = { tab: 'all', q: '', page: 0, update: true, wide: false };
-  const cols = found.cols.map(c => ({ ...c, use: false })), own = [], whole = {};       // whole: قيمة واحدة لكل من خانته فارغة في الملف، own: أعمدة يضيفها المستخدم هنا من عنده
+  const cols = found.cols.map(c => ({ ...c, use: false })), own = [], whole = company ? { company } : {};       // whole: قيمة واحدة لكل من خانته فارغة في الملف، own: أعمدة يضيفها المستخدم هنا من عنده
   const rows = found.rows.map(r => ({ ...r, edit: {}, on: true })), left = found.left.map(t => ({ t }));
   let ask = found.ask && cols.find(c => c.id === found.ask), seq = 0;
   const byNumber = new Map(existing.filter(s => s.number).map(s => [latin(s.number), s])), byName = new Map();
@@ -136,6 +137,9 @@ function reviewImport(found, existing, { names, ocr, detect }) {
     if (gaps.length && rows.length) list.push(h('div', { class: 'qcard' }, icon('people'), h('div', {}, h('b', {}, 'اكتب قيمة واحدة لكل طلاب الملف'), h('p', {}, 'هذه الأعمدة غير موجودة في الملف أو فيها خانات فارغة. ما تكتبه هنا يُضاف لكل من خانته فارغة، وما تتركه فارغًا لا يُضاف. ومن كان مسجلًا بقيمة أخرى يظهر أمامه «تحديث».'),
       h('div', { class: 'gaps' }, gaps.map(t => { const field = h('input', { value: whole[t.key] || '', maxlength: LIMIT(t.key), placeholder: 'اتركه فارغًا إن لم ترد إضافته', oninput: e => { whole[t.key] = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(draw, 200); } });
         return h('div', {}, h('label', { class: 'field' }, h('span', {}, t.label, t.n < rows.length && h('small', {}, ` (${count(t.n, ROWS)} دون قيمة)`)), field), quickValues(t.key, existing, field)); })))));
+    /* اختار سرية في البداية والملف فيه سرايا مكتوبة: ما في الملف يبقى إلا إن طلب غيره */
+    const other = company && rows.filter(r => !('company' in r.edit) && inFile(r, 'company') && inFile(r, 'company') !== company).length;
+    if (other) list.push(h('div', { class: 'qcard main' }, icon('help'), h('div', {}, h('b', {}, `في الملف سرية مكتوبة غير «${company}»`), h('p', {}, `${count(other, ROWS)} بقيت سريتها كما في الملف.`)), h('div', { class: 'qa' }, btn(`كتابة «${company}» للجميع`, () => { for (const r of rows) r.edit.company = company; redraw(); }, { cls: 'main small' }))));
     if (ocr) list.push(h('div', { class: 'qcard warn' }, icon('eye'), h('div', {}, h('b', {}, 'قُرئ هذا الملف من صورة'), h('p', {}, 'راجع الأسماء والأرقام قبل الاعتماد، خصوصًا المعلّمة بالأصفر.'))));
     cards.replaceChildren(...list);
   }

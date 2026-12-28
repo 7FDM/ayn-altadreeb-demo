@@ -70,12 +70,13 @@ function columnsDialog(fields) {
 }
 function editStudent(s) {
   const active = h('input', { type: 'checkbox', checked: s ? !!s.active : true }), extra = App.schema.student_fields || [];
+  const company = input('السرية', 'company', 'text', { value: s?.company, required: false, maxlength: LIMIT('company'), placeholder: 'اختر أو اكتب', autocomplete: 'off' }), unit = h('div', { class: 'unit1' }, company, quickValues('company', App.schema.students || [], $('input', company)));
   const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
     const v = formOf(f), row = { number: latin(v.number).trim(), name: v.name, company: v.company, platoon: v.platoon, extra: Object.fromEntries(extra.map(x => [x.key, v['f:' + x.key].trim()]).filter(([, t]) => t)) };
     if (s) await api('PUT', 'students/' + s.id, { ...row, active: active.checked }); else { const r = await api('POST', 'students', { rows: [row] }); if (!r.added) throw new Error('الرقم مستخدم لطالب آخر'); }
     d.close(); toast('حُفظ الطالب'); App.schema = await api('GET', 'schema'); refresh();
   }); } },
-    h('div', { class: 'form' }, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), input('السرية', 'company', 'text', { value: s?.company, required: false, maxlength: 60, list: 'hint-one' }), h('datalist', { id: 'hint-one' }, COMPANY_NAMES.map(v => h('option', { value: v }))), input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
+    h('div', { class: 'form' }, !s && unit, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), s && unit, input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
     h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => { if (confirm(`حذف ${s.name} نهائيًا؟ إن كانت له استراحات مسجلة يبقى خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'له استراحات مسجلة، فأصبح خارج القوة'); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }); }, { cls: 'danger' })));
   const d = dialog(s ? 'تعديل طالب' : 'إضافة طالب', f);
 }
