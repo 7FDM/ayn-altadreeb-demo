@@ -70,11 +70,19 @@ function Offline(raw, token) {
     if (!day) {
       /* يوم لم يُفتح مع اتصال: يُبنى من أقرب يوم محفوظ قبله ومن السجلات المحفوظة */
       const days = (await keysOf(k => k.startsWith('day/'))).sort(), last = days.filter(k => k.slice(4) <= date).at(-1) || days[0], was = last && await body(last);
-      day = { ...was, partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, companies: last?.slice(4) <= date ? was?.companies : null, on_break: (was?.on_break || []).filter(b => b.until >= date), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
+      day = { ...was, partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, on_break: (was?.on_break || []).filter(b => b.until >= date), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
     }
+    /* الطلاب المحفوظون أحدث من هذا اليوم المحفوظ: تُحسب القوة منهم */
+    if (((await peek('schema'))?.at || 0) > ((await peek('day/' + date))?.at || 0)) day = manned(day, schema);
     const records = [];
     for (const k of Object.keys(schema.sections)) records.push(...((await body('records/' + k)) || []).filter(r => r.date === date));
     return { ...day, records: records.sort((a, b) => a.id - b.id) };
+  }
+  /* قوة الدفعة من جدول الطلاب المحفوظ. اليوم المعتمد وما مضى كما حفظهما الخادم */
+  function manned(day, schema) {
+    if (!schema?.students || day.approval || day.date < today()) return day;
+    const counts = countCompanies(schema.students);
+    return { ...day, strength: Object.values(counts).reduce((a, b) => a + b, 0), companies: { list: COMPANIES, counts } };
   }
   async function everyRecord() { const out = []; for (const k of await keysOf(k => k.startsWith('records/'))) out.push(...((await body(k)) || [])); return out; }
   /* ملف طالب لم يُفتح مع اتصال: يُجمع مما حُفظ في الصفحات الأخرى */
@@ -111,7 +119,8 @@ function Offline(raw, token) {
 
   /* ---------- الطابور ---------- */
   const mine = list => list.filter(o => o.owner === me?.id);
-  async function reload() { ops = await tx(['queue'], 'readonly', s => done(s.getAll())); draw(); }
+  /* رقم كُتب للسرايا قبل أن تُحسب من الجدول ولم يُرفع: لا حاجة إليه */
+  async function reload() { ops = await tx(['queue'], 'readwrite', async s => (await done(s.getAll())).filter(o => o.kind !== 'req' || o.rule !== 'strength' || void s.delete(o.n))); draw(); }
   const changed = async () => { await reload(); channel?.postMessage(1); };
   if (channel) channel.onmessage = () => quiet(reload());
   /* السجلات التي توقف رفعها: يظهر في الصفحات ما في الخادم، وما كتبه المستخدم يظهر في المراجعة */
@@ -139,6 +148,7 @@ function Offline(raw, token) {
     const schema = await presentSchema();
     if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(out, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
     const records = overlay(out.records, r => r.date === out.date && (!schema || !!schema.sections[r.section]), schema);
+    if (list.some(o => ['student', 'enrol', 'drop'].includes(o.rule) && !o.error)) out = manned(out, schema);
     return { ...out, records, missing: out.missing.filter(k => !records.some(r => r.section === k)) };
   }
 
@@ -206,11 +216,6 @@ function Offline(raw, token) {
     schedule: { label: 'جدول النوبات', method: 'PUT', re: /^schedule$/, ...fieldRule('schema', s => ({ rows: s.schedule }), { want: b => ({ rows: b.rows }), body: v => ({ rows: v.rows }) }, (path, out, o) => path === 'schema' || path === 'day' ? { ...out, schedule: o.want.rows ?? out.schedule } : null, () => 'النوبات') },
     weekly: { label: 'ترتيب التقرير الأسبوعي', method: 'PUT', re: /^weekly$/, ...fieldRule('schema', s => ({ w: { order: s.weekly.order, hidden: s.weekly.hidden } }), { want: b => ({ w: { order: b.order, hidden: b.hidden } }), body: v => v.w }, (path, out, o) => path === 'schema' ? { ...out, weekly: o.want.w ?? out.weekly } : null, () => 'الترتيب') },
     brand: setting('brand', 'هوية الموقع وشكله', true), words: setting('words', 'كلمات الموقع'), lists: setting('lists', 'قوائم الموقع'),
-    /* ما يُكتب للسرايا يسري من يومه حتى أول يوم كُتب له غيره */
-    strength: { label: 'قوة السرايا', method: 'PUT', re: /^strength$/, ...fieldRule('day', d => d.companies.counts, { want: b => b.counts, body: (v, o, now) => ({ date: o.date, counts: v, was: now.companies.counts }) },
-      (path, out, o) => path === 'day' && out.companies && !out.approval && out.date >= o.date && out.companies.from <= o.date ? { ...out, companies: { ...out.companies, from: o.date, counts: { ...out.companies.counts, ...o.want } } } : null, (k, now) => now.companies.list.find(c => c[0] === k)?.[1] || k),
-      read: o => 'day?date=' + o.date, begin: (o, b, seen) => Object.assign(o, { date: b.date }, diff(b.was || seen.companies.counts, b.counts)),
-      bad: (o, seen) => seen.approval ? `إيجاز يوم ${o.date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا` : '' },
     /* الاعتماد يقفل اليوم على الجميع، فلا يُرفع إن تغيرت سجلاته بعد أن رآها المعتمد */
     approve: { label: 'اعتماد الإيجاز', method: 'POST', re: /^approve$/, read: o => 'day?date=' + o.date,
       begin: (o, b, seen) => { const skip = mine(ops).filter(x => x.date === b.date && x.kind !== 'req').map(x => x.rid); Object.assign(o, { date: b.date, note: b.note, skip, base: signs(seen, skip) }); },
@@ -431,7 +436,7 @@ function Offline(raw, token) {
   const locks = o => /approve$/.test(o.rule || ''), dateOf = o => o.date || o.rec?.date;
   function waits(o) {
     const text = o.kind === 'req' && o.rule !== 'enrol' ? JSON.stringify([o.want, o.ids]) : String(o.data?.student_id ?? '');
-    return mine(ops).filter(x => x.op !== o.op && (x.rule === 'enrol' && text.includes('q:' + x.op) || (!o.n || x.n < o.n) && (locks(o) || locks(x)) && dateOf(x) && (dateOf(x) === dateOf(o) || o.rule === 'approve' && x.rule === 'strength' && x.date < o.date)));
+    return mine(ops).filter(x => x.op !== o.op && (x.rule === 'enrol' && text.includes('q:' + x.op) || (!o.n || x.n < o.n) && (locks(o) || locks(x)) && dateOf(x) && dateOf(x) === dateOf(o)));
   }
   /* ما وصل الخادم يُكتب في المحفوظ أيضًا، فيبقى ظاهرًا إن انقطع الاتصال قبل تحديث الصفحات. وقت المحفوظ لا يتغير فيُسأل عنه الخادم */
   const absorb = o => RULES[o.rule].show && o.rule !== 'enrol' && tx(['cache'], 'readwrite', async s => {

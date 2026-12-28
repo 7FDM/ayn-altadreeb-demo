@@ -185,33 +185,31 @@ route('DELETE', 'records/(\\d+)', async (x, rid) => {
   return {};
 });
 
-/** ما يسري في يوم: آخر ما كُتب له أو لما قبله */
-async function strengthAt(x: Ctx, d: string): Promise<{ from: string; counts: schema.Counts }> {
-  const [r] = await x.c`select date, counts from ayn.strength where date <= ${d} order by date desc limit 1`;
-  return { from: r?.date ?? '', counts: Object.fromEntries(schema.COMPANIES.map(([k]) => [k, r?.counts[k] ?? null])) };
+/* ---------- قوة الدفعة ----------
+   تُحسب من جدول الطلاب. كل تغيير في الجدول يحفظ قوة يومه في ayn.strength، فتبقى للأيام السابقة قوتها كما كانت */
+const approved = async (x: Ctx, d: string) => (await x.c`select 1 from ayn.approvals where date = ${d}`).length > 0;
+async function strengthAt(x: Ctx, d: string, st?: Iterable<Student>): Promise<schema.Counts> {
+  const live = async () => schema.countCompanies(st ?? (await students(x)).values());
+  if (d >= today() && !await approved(x, d)) return live();
+  const [r] = await x.c`select counts from ayn.strength where date <= ${d} order by date desc limit 1`;
+  return r ? { ...schema.countCompanies([]), ...Object.fromEntries(Object.entries(r.counts).map(([k, n]) => [k, n ?? 0])) } : live();
 }
-/* was: ما كان ظاهرًا لمن كتب. إن تغير بعده يُرفض الحفظ حتى لا يمحو تعديل قديم رُفع متأخرًا ما هو أحدث منه */
-route('PUT', 'strength', async x => {
-  x.need('strength');
-  const d = parseDate(x.body.date), counts = schema.cleanCounts(x.body.counts), old = await strengthAt(x, d);
-  if (d > today()) throw new Bad('لا تُكتب القوة ليوم لم يأتِ بعد');
-  await unlocked(x, 'strength', d);
-  if (x.body.was != null && !schema.sameCounts(schema.cleanCounts(x.body.was), old.counts) && !schema.sameCounts(counts, old.counts)) throw new Bad('عدّل شخص آخر قوة السرايا قبلك. راجع الأرقام ثم احفظ من جديد', 409);
-  await x.c`insert into ayn.strength values (${d}, ${x.c.json(counts)}, ${x.u.name}, ${now()}) on conflict (date) do update set counts = excluded.counts, by = excluded.by, at = excluded.at`;
+const keepStrength = async (x: Ctx, d: string, counts: schema.Counts) => { await x.c`insert into ayn.strength values (${d}, ${x.c.json(counts)}, ${x.u.name}, ${now()}) on conflict (date) do update set counts = excluded.counts, by = excluded.by, at = excluded.at`; };
+/** بعد كل تغيير في الطلاب. اليوم المعتمد لا يتغير، فيُحفظ لليوم الذي بعده */
+async function rosterChanged(x: Ctx) {
+  await keepStrength(x, await approved(x, today()) ? addDays(today(), 1) : today(), schema.countCompanies((await students(x)).values()));
   await x.bump();
-  await x.audit(x.u.name, 'تعديل قوة السرايا', { date: d, before: old.counts, after: counts });
-  return {};
-});
+}
 
 route('GET', 'day', async x => {
   x.need('day', 'daily');
   const d = x.date('date', today()), recs = await load(x, d, d), day = stats.byDay(recs).get(d) || {}, st = await students(x), w = x.words;
   const [approval] = await x.c`select date, by, at, note from ayn.approvals where date = ${d}`;
-  const plans = d === today() ? await returnPlans(x) : [], shown = x.u.can.has('week') ? Object.keys(schema.SECTIONS) : readable(x.u);
+  const counts = await strengthAt(x, d, st.values()), plans = d === today() ? await returnPlans(x) : [], shown = x.u.can.has('week') ? Object.keys(schema.SECTIONS) : readable(x.u);
   const on_break = (await load(x, addDays(d, -120), d, ['breaks'])).map(r => ({ r, until: addDays(r.date, r.data.days - 1), s: st.get(r.data.student_id) })).filter(b => b.until >= d)
     .map(({ r, until, s }) => ({ name: s?.name ?? '', number: s?.number ?? '', platoon: s?.platoon ?? '', injury: r.data.injury, cause: r.data.cause, until }));
   return { partial: plans.filter(p => p.stage === 1 || p.stage === 2).length, date: d, records: await view(x, recs), approval: approval || null, missing: stats.missing(day).filter(k => shown.includes(k)),
-    strength: [...st.values()].filter(s => s.active).length, on_break, schedule: x.get('schedule'), companies: { list: schema.COMPANIES, ...await strengthAt(x, d) },
+    strength: Object.values(counts).reduce((a, b) => a + b, 0), on_break, schedule: x.get('schedule'), companies: { list: schema.COMPANIES, counts },
     indexes: schema.INDEXES.filter(([k]) => shown.includes(stats.sectionOf(k))).map(([k, l]) => ({ key: k, label: w[`i.${k}`] ?? l, value: stats.rnd(stats.index(k, day[stats.sectionOf(k)] || [], x.late)) })) };
 });
 
@@ -261,10 +259,8 @@ route('POST', 'approve', async x => {
   if (d > today()) throw new Bad('لا يمكن اعتماد يوم لم يأتِ بعد');
   if ((await x.c`select 1 from ayn.approvals where date = ${d}`).length) throw new Bad('هذا اليوم معتمد مسبقًا', 409);
   const note = text(x.body.note, 'ملاحظة الاعتماد', 1000);
+  await keepStrength(x, d, await strengthAt(x, d));       // قبل الاعتماد: قوة اليوم كما هي الآن
   await x.c`insert into ayn.approvals values (${d}, ${x.u.name}, ${now()}, ${note})`;
-  /* اليوم المعتمد يحتفظ بقوته، فلا يغيرها ما يُكتب بعدها ليوم سابق */
-  const { from, counts } = await strengthAt(x, d);
-  if (from) await x.c`insert into ayn.strength values (${d}, ${x.c.json(counts)}, ${x.u.name}, ${now()}) on conflict (date) do nothing`;
   await x.audit(x.u.name, 'اعتماد الإيجاز', { date: d, note });
   return {};
 });
@@ -272,6 +268,7 @@ route('POST', 'unapprove', async x => {
   x.need('approve');
   const d = parseDate(x.body.date), why = text(x.body.note, 'سبب إلغاء الاعتماد', 500, true);
   await x.c`delete from ayn.approvals where date = ${d}`;
+  if (d === today()) await rosterChanged(x);
   await x.audit(x.u.name, 'إلغاء اعتماد الإيجاز', { date: d, why });
   return {};
 });
@@ -348,7 +345,7 @@ route('POST', 'students', async x => {
   if (added_.length) await x.set('student_fields', fields);
   await saveStudents(x, [...changed]);
   if (fresh.length) await x.c`insert into ayn.students (number, name, company, platoon, extra) select number, name, company, platoon, extra from jsonb_to_recordset(${x.c.json(fresh)}) as t(number text, name text, company text, platoon text, extra jsonb)`;
-  await x.bump();
+  await rosterChanged(x);
   await x.audit(x.u.name, 'إضافة طلاب', { added: fresh.length, updated, skipped, ...(added_.length ? { columns: fields.slice(old.length).map(f => f.label) } : {}) });
   return { added: fresh.length, updated, skipped };
 });
@@ -361,7 +358,7 @@ async function editStudents(x: Ctx, rows: Data[]) {
     Object.assign(s, v, { extra }); changed.push(s); log.push({ before, after: { ...s } });
   }
   uniqueNumbers(all);
-  await saveStudents(x, changed); await x.bump();
+  await saveStudents(x, changed); await rosterChanged(x);
   await x.audit(x.u.name, 'تعديل طالب', log.length === 1 ? log[0] : { count: log.length, changes: log.map(({ before, after }) => { const k = Object.keys(after).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])); return { student: `${before.number} ${before.name}`.trim(), before: Object.fromEntries(k.map(k => [k, before[k]])), after: Object.fromEntries(k.map(k => [k, after[k]])) }; }) });
   return { updated: changed.length };
 }
@@ -376,7 +373,7 @@ route('POST', 'students/delete', async x => {
   const list = (await allStudents(x)).filter(s => ids.includes(s.id)), gone = list.filter(s => !used.has(s.id)), kept = list.filter(s => used.has(s.id));
   if (gone.length) await x.c`delete from ayn.students where id = any(${gone.map(s => s.id)})`;
   if (kept.length) await x.c`update ayn.students set active = false where id = any(${kept.map(s => s.id)})`;
-  await x.bump();
+  await rosterChanged(x);
   await x.audit(x.u.name, 'حذف طلاب', { deleted: gone.map(s => `${s.number} ${s.name}`.trim()), kept: kept.map(s => `${s.number} ${s.name}`.trim()) });
   return { deleted: gone.length, kept: kept.length };
 });

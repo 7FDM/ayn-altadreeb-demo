@@ -6,12 +6,22 @@ const RISK = { high: ['bad', 'خطر مرتفع'], medium: ['warn', 'يحتاج 
 const riskChip = r => r ? chip(RISK[r.level][0] + ' dotty', RISK[r.level][1]) : chip('', 'خارج القوة');
 const RISK_NOTE = 'المؤشر تقدير أولي من تكرار الاستراحات وحِمل التدريب والراحة، ليساعد المدرب على الانتباه المبكر. القرار الطبي للعيادة.';
 
+/* سرية الطالب مهما كُتب اسمها، وما لا يُعرف: other. مثلها companyKey في الخادم */
+const COMPANIES = ['abubakr', 'omar', 'othman'].map((k, i) => [k, COMPANY_NAMES[i]]);
+const COMPANY_WORDS = { 'ابوبكر': 'abubakr', 'ابيبكر': 'abubakr', 'ابوبكرالصديق': 'abubakr', 'عمر': 'omar', 'عمربنالخطاب': 'omar', 'عثمان': 'othman', 'عثمانبنعفان': 'othman' };
+function companyKey(name) {
+  const words = String(name || '').replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}]+/u).filter(Boolean).map(w => w === 'ابن' ? 'بن' : w);
+  if (/^(ال)?سريه$/.test(words[0] || '')) words.shift();
+  return COMPANY_WORDS[words.join('')] || 'other';
+}
+function countCompanies(list) { const out = { abubakr: 0, omar: 0, othman: 0, other: 0 }; for (const s of list) if (s.active) out[companyKey(s.company)]++; return out; }
+
 async function studentsPage() {
-  const all = await api('GET', 'people'), st = STATE.people ||= { q: '', risk: '', company: '', page: 0 }, can = App.schema.can, extra = App.schema.student_fields || [], SIZE = 100;
+  const all = await api('GET', 'people'), st = STATE.people ||= { q: '', risk: '', company: '', state: '', page: 0 }, can = App.schema.can, extra = App.schema.student_fields || [], SIZE = 100;
   const NONE = '\0', body = h('tbody'), head = h('tr'), info = h('p', { class: 'soft' }), bar = h('div', { class: 'selbar' }), pages = h('div'), picked = new Set(), edits = new Map(); let editing = false;
   const columns = [...BASE, ...extra.map(f => ['f:' + f.key, f.label])], value = (s, k) => edits.get(s.id)?.[k] ?? (k.startsWith('f:') ? s.extra?.[k.slice(2)] || '' : s[k]);
   const n = l => all.filter(s => s.risk?.level === l).length;
-  const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || (st.company === NONE ? !s.company : s.company === st.company))).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
+  const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || (st.company === NONE ? !s.company : st.company.startsWith('k:') ? companyKey(s.company) === st.company.slice(2) : s.company === st.company)) && (!st.state || (st.state === 'on') === !!s.active)).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
   /* الطالب كما يستلمه الخادم، مع ما تغيّر منه */
   const full = (s, ch = {}) => ({ id: s.id, number: latin(ch.number ?? s.number).trim(), name: (ch.name ?? s.name).trim(), company: (ch.company ?? s.company).trim(), platoon: (ch.platoon ?? s.platoon).trim(), active: ch.active ?? !!s.active, extra: Object.fromEntries(extra.map(f => [f.key, (ch['f:' + f.key] ?? s.extra?.[f.key] ?? '').trim()]).filter(([, v]) => v)) });
   const done = async msg => { delete box.dataset.dirty; toast(msg); App.schema = await api('GET', 'schema'); refresh(); };
@@ -52,11 +62,16 @@ async function studentsPage() {
       h('p', { class: 'gap' }, `يُكتب لـ ${count(sel.length, STU)}. الخانة التي تتركها فارغة لا تتغير.`), h('div', { class: 'form' }, columns.filter(([k]) => !['number', 'name'].includes(k)).map(([k, l]) => input(l, k, 'text', { required: false, maxlength: LIMIT(k), list: 'hint-' + k }))), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }))), d = dialog('تعديل عدة أعمدة', f);
   }
   const tiles = [['high', 'خطر مرتفع'], ['medium', 'يحتاج انتباه'], ['low', 'منخفض']].map(([k, l]) => h('button', { type: 'button', class: 'tile ' + RISK[k][0], 'aria-pressed': st.risk === k, onclick: e => { st.risk = st.risk === k ? '' : k; st.page = 0; tiles.forEach(t => t.setAttribute('aria-pressed', false)); e.currentTarget.setAttribute('aria-pressed', st.risk === k); draw(); } }, h('b', {}, n(k)), l));
-  const comps = [...new Set(all.map(s => s.company).filter(Boolean))], search = h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value.trim(); st.page = 0; draw(); } });
-  const box = h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', search), comps.length > 0 && h('label', {}, 'السرية', h('select', { onchange: e => { st.company = e.target.value; st.page = 0; draw(); } }, h('option', { value: '' }, 'الكل'), comps.map(c => h('option', { value: c, selected: c === st.company }, c)), all.some(s => !s.company) && h('option', { value: NONE, selected: st.company === NONE }, 'دون سرية'))), info), can.roster && bar,
+  /* السرايا الثلاث بأي كتابة، ثم ما كُتب بغير أسمائها */
+  const odd = [...new Set(all.map(s => s.company).filter(c => c && companyKey(c) === 'other'))], comps = [...COMPANIES.map(([k, l]) => ['k:' + k, l]), ...odd.map(c => [c, c]), all.some(s => !s.company) && [NONE, 'دون سرية'], (odd.length > 0 || st.company === 'k:other') && ['k:other', 'دون سرية أو باسم مختلف']].filter(Boolean);
+  const pick = (label, key, list) => h('label', {}, label, h('select', { onchange: e => { st[key] = e.target.value; st.page = 0; draw(); } }, [['', 'الكل'], ...list].map(([v, l]) => h('option', { value: v, selected: v === (st[key] || '') }, l))));
+  const search = h('input', { type: 'search', value: st.q, oninput: e => { st.q = e.target.value.trim(); st.page = 0; draw(); } });
+  const box = h('section', {}, all.length ? [h('div', { class: 'filters' }, h('label', {}, 'بحث', search), !st.only && pick('السرية', 'company', comps), !st.only && all.some(s => !s.active) && pick('الحالة', 'state', [['on', 'على القوة'], ['off', 'خارج القوة']]), info), can.roster && bar,
     h('div', { class: 'scroll' }, h('table', { class: 'stack sheet' }, h('thead', {}, head), body)), pages, can.roster && fillable.map(([k]) => hintList(k, all))]
     : can.roster ? h('div', { class: 'start' }, h('div', { class: 'orb' }, icon('people')), h('h2', {}, 'ابدأ بإضافة الطلاب'), h('p', {}, 'اختر كشف الأسماء بأي صيغة: Excel أو Word أو PDF أو صورة، ويُرتب لك تلقائيًا.'), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main big' })) : h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد.'));
   fillFor(); draw();
+  /* من مربع قوة الدفعة: أسماء السرية وحدها */
+  if (st.only) { const label = COMPANIES.find(c => 'k:' + c[0] === st.company)?.[1]; return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, label ? `سرية ${label}` : 'دون سرية أو باسم مختلف'), h('p', {}, `على القوة: ${all.filter(s => s.active && 'k:' + companyKey(s.company) === st.company).length}`)), btn('كل الطلاب', () => { STATE.people = null; refresh(); }, { icon: 'people' })), box]; }
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, App.schema.pages.students.label), h('p', {}, `على القوة: ${all.filter(s => s.active).length}`)),
     can.roster && [btn('إضافة طالب', () => editStudent(null), { icon: 'plus' }), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main' })]),
   all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE)], box];

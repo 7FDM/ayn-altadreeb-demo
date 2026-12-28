@@ -138,7 +138,6 @@ export const PERMS: Record<string, [string, string, string[]]> = {
   print: ["ما يفعله", "طباعة التقارير", ["admin", "officer", "manager", "control", "training", "sports", "viewer"]],
   export: ["ما يفعله", "تصدير السجلات إلى Excel", ["admin", "manager", "control", "training", "sports", "viewer"]],
   schedule: ["ما يفعله", "تعديل جدول النوبات", ["admin", "officer", "manager", "control", "training"]],
-  strength: ["ما يفعله", "كتابة قوة السرايا", ["admin", "officer", "manager", "control", "training"]],
   roster: ["ما يفعله", "إضافة الطلاب وتعديل بياناتهم", ["admin", "manager", "control", "training"]],
   request: ["ما يفعله", "طلب انتقال الطالب بين مراحل العودة", ["manager", "training"]],
   supervise: ["ما يفعله", "الموافقة على مراحل العودة", ["admin", "control", "sports"]],
