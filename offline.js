@@ -98,7 +98,7 @@ function Offline(raw, token) {
     return { students: people.filter(s => hit(s.number, s.name, s.company, s.platoon)).slice(0, 8), records: all.sort((a, b) => a.date < b.date ? 1 : -1).filter(r => hit(r.date, r.student?.name || '', ...Object.values(r.data).filter(v => typeof v === 'string'))).slice(0, 20) };
   }
   /* ما كتبه هذا الجهاز يجب أن يظهر فور حفظه، فصفحاته تُقرأ من الخادم أول مرة بعده. وما كتبه غيره يُعرض المحفوظ ثم يُحدَّث */
-  let floor = 0, records = 0, fresher = 0;
+  let floor = 0, records = 0, fresher = Date.now();          // ما حُفظ قبل فتح الصفحة يُسأل عنه أيضًا
   const wrote = section => { fresher = Date.now(); if (section && section !== 'breaks') records = fresher; else floor = fresher; };
   const floorOf = p => /^(day|week|records\/)/.test(p) ? Math.max(floor, records) : floor;
   /* هل يفتح الموقع في هذا الجهاز دون اتصال بعد إطفائه؟ وحتى متى */
@@ -452,7 +452,7 @@ function Offline(raw, token) {
   /* يجهز أقسام المستخدم للعمل دون اتصال، ولو لم يفتحها اليوم */
   let stocked = 0;
   async function stock() {
-    if (down || !App.schema || document.hidden || Date.now() - stocked < 3600000) return;
+    if (down || !App.schema || document.hidden || Date.now() - stocked < (fresher > stocked ? 900000 : 3600000)) return;          // أسرع إن تغير شيء في الخادم
     stocked = Date.now();
     const { sections, can } = App.schema, t = today(), week = addDays(t, -7), list = ['state', 'schema'];
     if (can.day || can.daily) list.push('day?date=' + t, 'day?date=' + addDays(t, -1));
@@ -574,7 +574,8 @@ function Offline(raw, token) {
   addEventListener('online', () => { sync(); });
   addEventListener('offline', () => setDown(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-  setInterval(() => { if (!document.hidden) sync(); }, PROBE);
+  /* والبرنامج المفتوح أيامًا يبقى محفوظه حديثًا، ولو لم تُفتح صفحاته */
+  setInterval(() => { if (document.hidden) return; sync(); if (me && token()) quiet(stock()); }, PROBE);
   return { call, wipe, blobOf, standby,
     /* بداية رسم صفحة: ما يُقرأ بعدها هو ما تعرضه */
     turn: () => reads.clear(),
