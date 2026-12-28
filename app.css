@@ -195,7 +195,7 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 
 /* ---------- تقرير النوبات اليومي وأسباب المستويات ---------- */
 .ponly { display: none; } td.wrap { white-space: pre-line; min-width: 14ch; } .daily .chip { white-space: normal; }
-.dr-row { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 1rem 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 190px)) minmax(0, 1fr); gap: .7rem 1rem; } .dr-h { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; } .dr-h input { width: min(300px, 100%); } .dr-w { grid-column: span 2; } .dr-w + .dr-w { grid-column: 3 / -1; }
+.dr-row { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 1rem 0; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 190px)) minmax(0, 1fr); gap: .7rem 1rem; } .dr-h { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; } .dr-h input { width: min(300px, 100%); } .dr-w { grid-column: span 2; } .dr-w + .dr-w { grid-column: 3 / -1; }
 .dr-f { position: sticky; bottom: 0; background: var(--white); padding: .7rem 0; border-top: 1px solid var(--line); z-index: 5; }
 .lv-b, .gauge-b { background: none; border: 0; padding: .35rem; margin: -.35rem; border-radius: 8px; cursor: pointer; text-align: start; } .lv-b { grid-column: 1 / -1; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: .8rem; align-items: center; } .lv-b > span:not(.ring) > * { display: block; } .lv-b:hover { background: var(--tint); } .lv-b .cta { color: var(--act); text-decoration: underline; text-underline-offset: 3px; } .gauge-b { color: inherit; width: 100%; } .gauge-b:hover { background: var(--petrol-2); }
 .whys h3 { margin: 1.1rem 0 .2rem; } .whys li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .3rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--hair); } .whys li > div { display: grid; } .minus { color: var(--bad); font-weight: 600; white-space: nowrap; }
@@ -285,3 +285,7 @@ dialog.intake { width: min(760px, calc(100vw - 1.5rem)); border-radius: 14px; } 
 /* تنبيه بوجود نسخة أحدث */
 .update { position: fixed; inset-block-end: 1rem; inset-inline: 1rem; margin-inline: auto; width: fit-content; max-width: calc(100vw - 2rem); display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .6rem 1rem; background: var(--white); border: 1px solid var(--line); border-inline-start: 4px solid var(--brass); border-radius: 8px; box-shadow: 0 8px 30px #0a1f2433; z-index: 40; }
 @media (max-width: 760px) { .update { inset-block-end: calc(76px + env(safe-area-inset-bottom)); } }
+/* وقت البداية والانتهاء في صف النوبة */
+.tm2 { display: grid; grid-template-columns: 3.6em auto; align-items: center; gap: .4rem; } .tm2 + .tm2 { margin-top: .35rem; } .nobat .tm .link { display: block; padding-block: .3rem; }
+@media (max-width: 760px) { .tm2 { justify-content: end; text-align: start; } }
+@media print { .pill[data-mean] { background: #fff; border-color: var(--petrol); color: var(--petrol); font-weight: 600; } }

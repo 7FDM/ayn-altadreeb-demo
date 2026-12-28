@@ -92,8 +92,9 @@ async function cleanRecord(x: Ctx, section: string, body: Data, id: number | nul
   if (section === 'breaks' && !(await x.c`select 1 from ayn.students where id = ${data.student_id}`).length) throw new Bad('اختر طالبًا من القائمة');
   if (section === 'rest' && data.done === 'لم تُنفذ' && data.actual_min > 0) throw new Bad('كتبت مدة فعلية لراحة لم تُنفذ. صحح أحد الحقلين');
   if (section === 'shifts') {
-    if (data.done === 'لم تُنفذ' && data.actual) throw new Bad('كتبت وقتًا فعليًا لنوبة لم تُنفذ. صحح أحد الحقلين');
-    if (data.done !== 'لم تُنفذ' && !data.actual) throw new Bad(`اكتب الوقت الفعلي لنوبة «${data.type}»، أو اختر أنها لم تُنفذ`);
+    if (data.done === 'لم تُنفذ' && (data.actual || data.ended)) throw new Bad('كتبت وقتًا لنوبة لم تُنفذ. احذف الوقت أو صحح التنفيذ');
+    if (data.done !== 'لم تُنفذ' && !data.actual) throw new Bad(`اكتب وقت بداية نوبة «${data.type}»، أو اختر أنها لم تُنفذ`);
+    if (data.ended && schema.lasted(data) > 720) throw new Bad('وقت الانتهاء قبل وقت البداية. صحح أحد الوقتين');
   }
   if (section === 'meals' || section === 'shifts') {
     const same = section === 'meals' ? 'meal' : 'type';

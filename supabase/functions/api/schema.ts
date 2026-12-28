@@ -160,6 +160,9 @@ export function cleanBrand(v: any) {
   return out;
 }
 
+/** مدة النوبة بالدقائق. ما ينتهي بعد منتصف الليل يُحسب من اليوم التالي */
+export const lasted = (d: Data): number => { const m = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3); return (m(d.ended) - m(d.actual) + 1440) % 1440; };
+
 /* أرقام عربية وفارسية إلى لاتينية */
 export const latin = (s: string) => s.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) & 15));
 

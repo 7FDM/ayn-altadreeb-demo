@@ -122,8 +122,9 @@ function Offline(raw, token) {
     const { section: s, date, data } = o;
     if (s !== 'suggestions' && (await peek('day/' + date))?.body.approval) return `إيجاز يوم ${date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا`;
     if (s === 'rest' && data.done === 'لم تُنفذ' && data.actual_min > 0) return 'كتبت مدة فعلية لراحة لم تُنفذ. صحح أحد الحقلين';
-    if (s === 'shifts' && data.done === 'لم تُنفذ' && data.actual) return 'كتبت وقتًا فعليًا لنوبة لم تُنفذ. صحح أحد الحقلين';
-    if (s === 'shifts' && data.done !== 'لم تُنفذ' && !data.actual) return `اكتب الوقت الفعلي لنوبة «${data.type}»، أو اختر أنها لم تُنفذ`;
+    if (s === 'shifts' && data.done === 'لم تُنفذ' && (data.actual || data.ended)) return 'كتبت وقتًا لنوبة لم تُنفذ. احذف الوقت أو صحح التنفيذ';
+    if (s === 'shifts' && data.done !== 'لم تُنفذ' && !data.actual) return `اكتب وقت بداية نوبة «${data.type}»، أو اختر أنها لم تُنفذ`;
+    if (s === 'shifts' && data.ended && lasted(data) > 720) return 'وقت الانتهاء قبل وقت البداية. صحح أحد الوقتين';
     const key = SAME[s]; if (!key || data[key] === 'وجبة خفيفة') return null;
     const there = overlay((await peek('records/' + s))?.body || [], r => r.section === s && r.date === date);
     return there.some(r => r.data[key] === data[key] && String(r.id) !== o.rid) ? `«${data[key]}» مسجلة لهذا اليوم. افتح السجل الموجود وعدّله` : null;

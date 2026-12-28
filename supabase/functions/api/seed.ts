@@ -13,6 +13,7 @@ export async function seed(c: any) {
 
   const records: Data[] = [];
   const add = (section: string, date: string, data: Data, author = 'مدرب تجريبي') => records.push({ section, date, author, data: clean(section, data, true), at: `${date}T20:00:00` });
+  const at = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, LASTS: Record<string, number> = { 'الاستيقاظ': 20, 'ميز الفطور': 40, 'دخول التعليم': 15, 'خروج من التعليم': 15, 'ميز الغداء': 45, 'الحصة المسائية': 90, 'ميز العشاء': 40, 'نوبة النوم': 20 };
   const contents: Record<string, string> = { 'الاستيقاظ': 'إيقاظ الطلاب، ترتيب الأسرّة، النظافة الشخصية، صلاة الفجر', 'ميز الفطور': 'الاصطفاف، دخول الميز، الإفطار، تنظيف المكان', 'دخول التعليم': 'طابور الصباح، أخذ التمام، توزيع الفصول',
     'خروج من التعليم': 'أخذ التمام، تسليم الفصول، العودة إلى السكن', 'ميز الغداء': 'الاصطفاف، دخول الميز، الغداء، تنظيف المكان', 'الحصة المسائية': 'إحماء، حصة الرياضة، حصة المشاة، إطالات',
     'ميز العشاء': 'الاصطفاف، دخول الميز، العشاء، تنظيف المكان', 'نوبة النوم': 'تمام المساء، تفقد السكن، إطفاء الأنوار' };
@@ -23,7 +24,7 @@ export async function seed(c: any) {
     for (const [type, planned] of DEFAULT_SCHEDULE) {
       if (weekend && ['دخول التعليم', 'خروج من التعليم', 'الحصة المسائية'].includes(type) || !back && planned > '13:10') continue;
       const m = +planned.slice(0, 2) * 60 + +planned.slice(3) + pick([0, 0, 1, 2, 3, 4]) + (bad && chance(.3) ? pick([4, 9, 18]) : 0), absent = int(0, 4);
-      add('shifts', d, { type, planned, actual: `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, done: 'نُفذت', contents: contents[type], present: 80 - absent, absent, discipline: rate(3.3 + prog, .5), adaptation: rate(2.8 + 1.4 * prog, .5) });
+      add('shifts', d, { type, planned, actual: at(m), ended: at(m + LASTS[type]), done: 'نُفذت', contents: contents[type], present: 80 - absent, absent, discipline: rate(3.3 + prog, .5), adaptation: rate(2.8 + 1.4 * prog, .5) });
     }
     for (const [meal, items, benefit_for] of [['الفطور', 'بيض، فول، خبز بر، حليب، تمر', 'طاقة تدوم حتى نهاية الحصص الصباحية'], ['الغداء', 'أرز، دجاج مشوي، سلطة، لبن', 'بروتين لبناء العضلات ونشويات لتعويض الطاقة'], ['العشاء', 'شوربة عدس، تونة، خبز، فاكهة', 'وجبة خفيفة تساعد على النوم والاستشفاء']]) {
       if (!back && meal === 'العشاء') continue;
