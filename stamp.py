@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-SKIP = {"README.md", "stamp.py", "sw.js", "version.json", ".nojekyll"}
+SKIP = {"README.md", "wrangler.jsonc", ".assetsignore", "stamp.py", "sw.js", "version.json", ".nojekyll"}
 sha = lambda name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
 
 MARKS = {"worker": "worker.js", "app": "app.zip", "import": "import.js"}
