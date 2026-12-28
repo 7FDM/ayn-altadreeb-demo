@@ -204,9 +204,24 @@ function doc(open) {
   flush(); tail.split('\r').filter(x => x.trim()).forEach(x => rows.push(split(x)));
   return rows;
 }
+/** PowerPoint القديم: كل خلية شكل مستقل له موضع، فتُجمع الخلايا المتساوية في الارتفاع في صف واحد */
 function ppt(b) {
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), rows = [];
-  (function walk(p, end) { while (p + 8 <= end) { const ver = v.getUint16(p, true) & 15, id = v.getUint16(p + 2, true), n = v.getUint32(p + 4, true), a = p + 8, z = Math.min(end, a + n); if (ver === 15) walk(a, z); else if (id === 4000 || id === 4008) text(b.subarray(a, z), id === 4000 ? 'utf-16le' : 'latin1').split(/[\r\x0b]/).filter(x => x.trim()).forEach(x => rows.push(split(x))); p = a + n; } })(0, b.length);
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), rows = []; let shapes = null, shape = null;
+  (function walk(p, end) {
+    while (p + 8 <= end) {
+      const ver = v.getUint16(p, true) & 15, id = v.getUint16(p + 2, true), n = v.getUint32(p + 4, true), a = p + 8, z = Math.min(end, a + n);
+      if (id === 1006) {
+        shapes = []; walk(a, z);
+        const lines = new Map(); for (const s of shapes) { const k = s.at ? s.at[1] : -1; lines.set(k, [...(lines.get(k) || []), s]); }
+        for (const [, l] of [...lines].sort((x, y) => x[0] - y[0])) if (l.length > 1 && l[0].at) rows.push(l.sort((x, y) => x.at[0] - y.at[0]).map(s => s.t.replace(/[\r\x0b]/g, ' ').trim())); else for (const s of l) s.t.split(/[\r\x0b]/).filter(x => x.trim()).forEach(x => rows.push(split(x)));
+        shapes = null;
+      } else if (id === 0xf004 && shapes) { shape = { t: '', at: null }; shapes.push(shape); walk(a, z); shape = null; }
+      else if (id === 0xf00f && shape) shape.at = [v.getInt32(a, true), v.getInt32(a + 4, true)];
+      else if ((id === 4000 || id === 4008) && shape) shape.t += text(b.subarray(a, z), id === 4000 ? 'utf-16le' : 'latin1');
+      else if (ver === 15 && (shapes || id === 1000 || id > 1000) && id !== 1016) walk(a, z);
+      p = a + n;
+    }
+  })(0, b.length);
   return rows;
 }
 
