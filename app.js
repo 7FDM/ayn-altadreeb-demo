@@ -25,9 +25,10 @@ async function boot() {
   if (!s.user) return gate('login');
   if (s.user.must_change) return gate('change');
   App.schema = await api('GET', 'schema');
-  App.version = (await api('GET', 'version')).v;
+  App.version = null;
   shell();
   route();
+  api('GET', 'version').then(x => { App.version = x.v; }, () => {});
 }
 function gate(mode) {
   const B = App.brand;
@@ -116,7 +117,7 @@ async function route() {
   if (!App.schema) return;
   const home = allowed('day') ? 'day' : doors()[0]?.[3][0] || 'help';
   let r = location.hash.slice(2) || home;
-  const person = /^student\/(\d+)$/.exec(r);
+  const person = /^student\/(\d+|q:[\w:-]+)$/.exec(r);
   if (person ? !App.schema.can.students : !allowed(r)) r = home;
   const base = person ? 'students' : r, door = doors().find(d => d[3].includes(base));
   document.querySelectorAll('.fly a').forEach(a => a.getAttribute('href') === '#/' + base ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -127,12 +128,15 @@ async function route() {
   const t = $('#tabs [aria-current]'); if (t) { const a = t.getBoundingClientRect(), b = $('#tabs').getBoundingClientRect(); if (a.left < b.left || a.right > b.right) $('#tabs').scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
   const me = ++drawing, same = App.route === r, y = scrollY;
   paint(App.brand); /* يلغي معاينة ألوان لم تُحفظ */
-  App.route = r; pending = false;
+  App.route = r; pending = false; Demo.turn?.();
+  /* الصفحة المحفوظة تظهر فورًا، والشريط لما يتأخر فقط */
+  const slow = setTimeout(() => $('#main')?.classList.add('wait'), 150);
   try {
     const page = await (person ? studentPage(person[1]) : r.startsWith('s/') ? sectionPage(App.schema.sections[r.slice(2)]) : PAGES[r]());
     if (me !== drawing) return;
     $('#tip').hidden = true;
     $('#main').replaceChildren(...[page].flat(4).filter(Boolean));
+    if (!same) { $('#main').classList.remove('in'); void $('#main').offsetWidth; $('#main').classList.add('in'); }
     document.title = `${$('#main h1')?.textContent || title(base)} | ${App.brand.name}`;
     $('#live').textContent = Demo.seen?.() || `آخر تحديث ${nowTime()}`;
     scrollTo(0, same ? y : 0);
@@ -140,7 +144,7 @@ async function route() {
   } catch (e) {
     if (e.status === 401) return boot();
     if (me === drawing) $('#main').replaceChildren(h('h1', {}, 'تعذر فتح الصفحة'), h('p', {}, e.message), btn('إعادة المحاولة', route));
-  }
+  } finally { clearTimeout(slow); if (me === drawing) $('#main')?.classList.remove('wait'); }
 }
 async function badge() {
   const n = $('#nalerts'); if (!n) return;
@@ -175,19 +179,31 @@ addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'K
 
 /* تحديث مستمر: نسأل الخادم كل مدة، ولا نعيد الرسم أثناء الكتابة */
 let lastPing = Date.now();
+async function redraw() {
+  const look = JSON.stringify([App.brand, App.schema]);
+  App.schema = await api('GET', 'schema'); applyBrand((await api('GET', 'state')).brand);
+  if (look !== JSON.stringify([App.brand, App.schema])) shell();
+  await route();
+}
+/* وصل من الخادم ما يختلف عن المعروض. whole: تغيرت الصلاحيات أو الهوية أيضًا */
+let renewing = 0, whole = false;
+function renewed(all) {
+  whole ||= !!all; clearTimeout(renewing);
+  renewing = setTimeout(() => { if (!App.schema || !App.user) return; if (busy()) { pending = true; return; } const f = whole ? redraw : route; whole = false; f().catch(e => { if (e.status === 401) boot(); }); }, 60);
+}
 const busy = () => $('dialog') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || $('#main [data-dirty]') || $(':popover-open');
 setInterval(async () => {
   if (!App.user || !App.schema || document.hidden) return;
   try {
     const { v } = await api('GET', 'version');
-    if (v !== App.version) { App.version = v; pending = true; }
-    if (pending && !busy()) { const look = JSON.stringify([App.brand, App.schema]); App.schema = await api('GET', 'schema'); applyBrand((await api('GET', 'state')).brand); if (look !== JSON.stringify([App.brand, App.schema])) shell(); route(); } else if (pending) $('#live').textContent = 'توجد بيانات جديدة، ستظهر بعد إنهاء الكتابة';
+    if (App.version === null) App.version = v; else if (v !== App.version) { App.version = v; pending = true; Demo.stale?.(); }
+    if (pending && !busy()) await redraw(); else if (pending) $('#live').textContent = 'توجد بيانات جديدة، ستظهر بعد إنهاء الكتابة';
   } catch (e) {
     if (e.status === 401 && !$('dialog')) { App.schema = null; boot(); } else if (e.status === 0) $('#live').textContent = 'انقطع الاتصال بالخادم';
   }
 }, Demo.every);
-['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'schema').catch(() => {}); } }, { passive: true }));
-const refresh = async () => { App.version = (await api('GET', 'version')).v; await route(); };
+['keydown', 'pointerdown'].forEach(ev => addEventListener(ev, () => { if (App.schema && Date.now() - lastPing > 240000) { lastPing = Date.now(); api('GET', 'version').catch(() => {}); } }, { passive: true }));
+const refresh = async () => { const v = api('GET', 'version').then(x => { App.version = x.v; }); await route(); await v.catch(() => {}); };
 
 /* ملخص الصلاحيات كما يطبقه الخادم، حتى يعرف المدير ما يفتحه كل دور قبل أن يمنحه */
 function accessTable() {
@@ -274,6 +290,6 @@ function helpPage() {
     can.approve && S('آخر اليوم', 'راجع ملخص الأقسام ثم اضغط «اعتماد الإيجاز». تُقفل سجلات اليوم، ويمكن فتحها بإلغاء الاعتماد مع كتابة السبب.'),
     App.user.switch.length > 0 && S('العمل بدور آخر', 'من زر حسابك في الأعلى اختر الدور. ترى المنصة كما يراها صاحب الدور، ويُسجل كل إجراء باسمك. اضغط «العودة إلى حسابي» للرجوع.'),
     S('تثبيت المنصة كبرنامج', 'في ويندوز: افتح المنصة بمتصفح Edge أو Chrome، ثم اضغط «تثبيت على الجهاز» في صفحة الدخول أو في قائمة حسابك.', 'في الآيفون: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة Chrome اختر التثبيت.'),
-    !App.demo ? S('حسابك', 'ما تحفظه يصل إلى الخادم، ويراه من له الصلاحية من أي جهاز. يحتاج الموقع إلى اتصال بالإنترنت.', 'اضغط «تسجيل الخروج» بعد استعمال جهاز لا يخصك.') : S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح.'))];
+    !App.demo ? S('حسابك', 'ما تحفظه يصل إلى الخادم، ويراه من له الصلاحية من أي جهاز. ودون اتصال تفتح آخر البيانات المحفوظة في جهازك، ويُحفظ فيه ما تسجله وتعدله ثم يُرفع حين يعود الاتصال والموقع مفتوح.', 'الدخول وكلمات المرور والحسابات والصلاحيات والشعارات وإضافة أعمدة للطلاب تحتاج إلى اتصال.', 'اضغط «تسجيل الخروج» بعد استعمال جهاز لا يخصك.') : S('حسابك','هذه نسخة تجريبية تعمل داخل متصفحك فقط. ما تكتبه يُحفظ في هذا المتصفح ولا يصل إلى أجهزة أخرى، ويُمسح إذا مسحت بيانات المتصفح.'))];
 }
 boot();

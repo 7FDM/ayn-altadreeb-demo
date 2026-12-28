@@ -1,6 +1,6 @@
 /* يفتح الموقع دون إنترنت. يحفظ الصفحة الرئيسية وملفاتها فقط، ولا يحفظ أي بيانات.
    ملفات البرنامج مختومة ببصمتها (?v=)، فلا تُحفظ صفحة إلا بعد التأكد أن كل ملفاتها من نسختها. لا يلزم تعديل هذا الملف عند تغيير الموقع */
-const CACHE = 'ayn-shell-1', WAIT = 3000, HOME = new URL('./', self.registration.scope).href;
+const CACHE = 'ayn-shell-1', TOOLS = 'ayn-tools-1', WAIT = 3000, HOME = new URL('./', self.registration.scope).href;
 const EXTRA = ['print-logo.png', 'icon-192.png', 'icon-512.png', 'icon-mask.png'];
 const links = (text, re, base) => [...text.matchAll(re)].map(m => new URL(m[1], base).href).filter(u => u.startsWith(HOME));
 const mark = u => new URL(u).searchParams.get('v');
@@ -22,6 +22,8 @@ async function store(page) {
   if (was && await was.text() === html) return;
   const files = [...links(html, /<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g, HOME), ...EXTRA.map(f => new URL(f, HOME).href)];
   const add = async u => { if (!mark(u) || !await c.match(u)) await c.put(u, await get(u)); };
+  /* قارئ كشوف الطلاب يُحمّل عند الحاجة، ونسخته مكتوبة في الصفحة */
+  for (const m of html.matchAll(/<meta name="ayn-(import|detect)" content="(\w{12})/g)) files.push(new URL(`${m[1]}.js?v=${m[2]}`, HOME).href);
   await Promise.all(files.map(add));
   for (const css of files.filter(u => /\.css(\?|$)/.test(u))) {
     const inner = links(await (await c.match(css)).text(), /url\(\s*['"]?([^'")]+)['"]?\s*\)/g, css);
@@ -55,6 +57,11 @@ self.addEventListener('fetch', e => {
       /* اتصال بطيء أو مقطوع: افتح المحفوظ */
       return Promise.race([live.then(p => p.clone()), new Promise((_, no) => setTimeout(no, WAIT))]).catch(() => saved);
     })());
+    return;
+  }
+  /* مكتبات قراءة PDF والصور كبيرة: تُحفظ أول ما تُستعمل، ورقم إصدارها في مسارها */
+  if (r.url.startsWith(HOME + 'vendor/')) {
+    e.respondWith((async () => { const c = await caches.open(TOOLS), was = await c.match(r.url); if (was) return was; const x = await fetch(r); if (x.status === 200) e.waitUntil(c.put(r.url, x.clone())); return x; })());
     return;
   }
   e.respondWith((async () => {
