@@ -9,7 +9,8 @@ export const SECTIONS: Record<string, Section> = {
     fields: [
       { key: "type", label: "النوبة", type: "schedule", req: true, list: true },
       { key: "planned", label: "الوقت المقرر", type: "time", list: true },
-      { key: "actual", label: "الوقت الفعلي", type: "time", list: true, help: "مطلوب، إلا إذا لم تُنفذ النوبة" },
+      { key: "actual", label: "وقت البداية", type: "time", list: true, help: "مطلوب، إلا إذا لم تُنفذ النوبة" },
+      { key: "ended", label: "وقت الانتهاء", type: "time", list: true, help: "اختياري. يظهر معه في التقرير متوسط وقت التنفيذ" },
       { key: "done", label: "التنفيذ", type: "select", options: ["نُفذت", "نُفذت جزئيًا", "لم تُنفذ"], list: true },
       { key: "contents", label: "مكونات النوبة", type: "long", help: "ما تتكون منه النوبة: الفقرات أو الأعمال التي نُفذت فيها" },
       { key: "present", label: "عدد الحاضرين", type: "int", min: 0, max: 5000, list: true },
