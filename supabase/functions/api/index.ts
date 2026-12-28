@@ -4,7 +4,7 @@ import { server } from './app.ts';
 import { Bad } from './schema.ts';
 import type { Store } from './app.ts';
 
-const SITES = ['https://7fdm.github.io'];
+const SITES = ['https://7fdm.github.io', 'https://ayn-altadreeb.fdm-ahda-demo.workers.dev'];
 const env = (k: string) => Deno.env.get(k) || '';
 const sql = postgres(env('SUPABASE_DB_URL'), { max: 2, idle_timeout: 20, prepare: false, onnotice: () => {} });
 
