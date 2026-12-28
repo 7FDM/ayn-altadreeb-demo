@@ -55,6 +55,12 @@ function timePicker(name, value, o = {}) {
   return wrap;
 }
 
+/* ينقل سطرًا كُتب وقته إلى مكانه بين السطور حسب الوقت، ما لم يكن المستخدم يكتب فيه */
+function settle(box, it, time) {
+  if (!it.isConnected || it.contains(document.activeElement) || !time(it)) return;
+  const next = [...box.children].find(x => x !== it && (time(x) || '99') > time(it)) || null;
+  if (next !== it.nextElementSibling) box.insertBefore(it, next);
+}
 /* ---------- ترتيب بالسحب أو بالأسهم ---------- */
 const mover = label => h('span', { class: 'mover' }, h('span', { class: 'grip', title: 'اسحب للترتيب', 'aria-hidden': 'true' }, icon('grip')),
   h('button', { type: 'button', 'data-mv': '-1', 'aria-label': `نقل ${label} لأعلى` }, icon('up')), h('button', { type: 'button', 'data-mv': '1', 'aria-label': `نقل ${label} لأسفل` }, icon('dn')));

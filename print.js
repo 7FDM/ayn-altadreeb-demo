@@ -130,7 +130,7 @@ const levelTone = v => v == null ? '' : v >= 85 ? 't-green' : v >= 70 ? 't-gray'
 async function weekExtras(w) {
   const keys = ['shifts', 'lectures', 'sports', 'rest', 'open', 'breaks'].filter(k => App.schema.sections[k]);
   const [stats, ...lists] = await Promise.all([api('GET', `breakstats?from=${w.weeks[0]}&to=${w.end}`), ...keys.map(k => api('GET', `records/${k}?from=${w.start}&to=${w.end}`))]);
-  return { stats, ...Object.fromEntries(keys.map((k, i) => [k, lists[i].reverse()])) };
+  return { stats, ...Object.fromEntries(keys.map((k, i) => [k, inTime(lists[i].reverse())])) };
 }
 function weekPaper(w, x) {
   const { weekly, pages, students = [] } = App.schema, key = 'w' + w.start, on = k => !weekly.hidden.includes(k), cur = w.overall.at(-1), prev = w.overall.at(-2), name = PAPER[key]?.week;
@@ -148,7 +148,7 @@ function weekPaper(w, x) {
     cards([[cur ?? '', 'المؤشر العام', prev == null || cur == null ? '' : delta(cur, prev), true], x.shifts && [sh.length, 'نوبات مسجلة'], x.shifts && [sh.filter(r => !late(r) && !un(r)).length, 'نُفذت في الوقت', `تأخرت ${sh.filter(late).length}، ولم تُنفذ ${sh.filter(un).length}`], x.lectures && [x.lectures.length, 'محاضرات وداخليات'], x.sports && [x.sports.length, 'حصص رياضة ومشاة'], [w.breaks.count, 'استراحات جديدة', `عدد الطلاب ${hurt}`, true], [w.breaks.lost, 'أيام تدريب مفقودة']]),
     sheets(part('سير الأسبوع', flow(w.daily.map((d, i) => [`اليوم ${arabic(i + 1)}`, dayName(d.date), hijriDay(d.date), pills(d.date), i % 2 ? 'alt' : '']))),
       ['سير الأسبوع', ['اليوم', 'التاريخ', 'المؤشر العام', 'ما سُجل فيه'], w.daily.map(d => [dayName(d.date), d.date, toned(d.overall), pills(d.date).flat().filter(Boolean).map(p => western(p.textContent)).join('\n')])],
-      x.shifts && ['نوبات الأسبوع', ['التاريخ', ...SHIFT_HEAD], sh.slice().sort((a, b) => (a.date + shiftTime({ r: a })).localeCompare(b.date + shiftTime({ r: b }))).map(r => [r.date, r.data.type, r.data.planned, ...shiftRow(r)])],
+      x.shifts && ['نوبات الأسبوع', ['التاريخ', ...SHIFT_HEAD], sh.map(r => [r.date, r.data.type, r.data.planned, ...shiftRow(r)])],
       x.lectures && ['المحاضرات', ['التاريخ', 'العنوان', 'النوع', 'ألقاها', 'الأثر', 'قبل %', 'بعد %'], x.lectures.map(({ date, data: l }) => [date, l.title, l.kind, l.lecturer, RATES[l.impact - 1], l.before, l.after])]),
     on('levels') && sheets(part('مستوى كل جانب، وعلى ماذا بُني', levels, h('p', { class: 'pr-k' }, arabic(`${BASIS} ${LEVELS}`))),
       ['مستوى الجوانب', ['الجانب', 'من 100', 'التقدير', 'الأسبوع السابق', 'مبني على', 'أبرز سبب للنقص'], w.rows.map(r => [r.label, toned(r.value), r.value == null ? '' : grade(r.value)[1], r.prev, r.parts.map(p => `${p.label} ${p.value}`).join('، '), r.why?.[0] ? `${dayName(r.why[0].date)}، ${r.why[0].name}: ${r.why[0].reasons.join('، ')}` : ''])]),

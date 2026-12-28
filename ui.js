@@ -92,6 +92,19 @@ try { const c = JSON.parse(localStorage.getItem('ayn-look')); if (c) paint(c); }
 
 /* ---------- الاتصال بالخادم ---------- */
 const App = { user: null, schema: null, version: null };
+/* النوبات مرتبة بالوقت أينما ظهرت: المقرر، وما لا مقرر له فبوقته الفعلي. الترتيب هنا مرة واحدة لكل ما يأتي من الخادم أو من المحفوظ دون اتصال */
+const shiftTime = x => x.r?.data.planned || x.planned || x.r?.data.actual || '99';
+const byTime = (a, b) => shiftTime(a).localeCompare(shiftTime(b));
+function inTime(out) {
+  if (out?.schedule) out.schedule = out.schedule.slice().sort((a, b) => a[1].localeCompare(b[1]));
+  /* تُرتب نوبات كل يوم في أماكنها من القائمة، فيبقى ترتيب الأيام وبقية الأقسام */
+  for (const list of [out, out?.records]) if (Array.isArray(list)) {
+    const days = new Map();
+    list.forEach((r, i) => { if (r?.section === 'shifts') days.set(r.date, [...(days.get(r.date) || []), i]); });
+    for (const at of days.values()) at.map(i => list[i]).sort((a, b) => byTime({ r: a }, { r: b })).forEach((r, n) => { list[at[n]] = r; });
+  }
+  return out;
+}
 async function api(method, path, body, headers = {}) {
   const raw = body instanceof Blob;
   let r;
@@ -102,7 +115,7 @@ async function api(method, path, body, headers = {}) {
   } catch (x) { throw Object.assign(new Error(Demo.down(x)), { status: 0 }); }
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(out.error || 'تعذر تنفيذ الطلب'), { status: r.status });
-  return out;
+  return method === 'GET' ? inTime(out) : out;
 }
 function toast(msg, bad) {
   if (!bad) msg = Demo.local?.() || msg;

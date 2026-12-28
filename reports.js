@@ -40,9 +40,8 @@ function dayStrip(d) {
 }
 
 /* نوبات الجدول ثم ما سُجل خارجه */
-/* كل نوبات اليوم مرتبة بالوقت: المقرر، وما لا مقرر له فبوقته الفعلي */
-const shiftTime = x => x.r?.data.planned || x.planned || x.r?.data.actual || '99';
-const dayItems = d => [...d.schedule.map(([name, planned]) => ({ name, planned, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })), ...d.records.filter(r => r.section === 'shifts').filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))].sort((a, b) => shiftTime(a).localeCompare(shiftTime(b)));
+/* كل نوبات اليوم: الجدول وما أُضيف خارجه، مرتبة بالوقت */
+const dayItems = d => [...d.schedule.map(([name, planned]) => ({ name, planned, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })), ...d.records.filter(r => r.section === 'shifts').filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))].sort(byTime);
 async function dayPage() {
   const d = await api('GET', 'day?date=' + STATE.day), { sections, can, pages } = App.schema, S = sections.shifts;
   const go = n => { STATE.day = n; route(); }, open = !d.approval && d.date <= today();
@@ -75,7 +74,7 @@ async function dayPage() {
       : d.date <= today() && btn('اعتماد الإيجاز', () => ask('اعتماد إيجاز اليوم', `بعد الاعتماد تُقفل سجلات اليوم ولا تُعدل.${d.missing.length ? ` أقسام لم تُسجل: ${d.missing.map(k => App.schema.labels[k]).join('، ')}.` : ''} ملاحظة (اختياري)`, 'اعتماد الإيجاز', false, async note => { await api('POST', 'approve', { date: d.date, note }); toast('اعتُمد الإيجاز'); refresh(); }), { icon: 'lock', cls: 'main noprint' }))),
   d.approval && h('div', { class: 'seal' }, icon('lock'), h('span', {}, `اعتمده ${d.approval.by}، ${stamp(d.approval.at)}. السجلات مقفلة.${d.approval.note ? ' ' + d.approval.note : ''}`)),
   dayStrip(d),
-  h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات وترتيبها')), h('table', { class: 'nobat' }, h('tbody', {}, dayItems(d).map(x => row([x.name, x.planned])))),
+  h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات')), h('table', { class: 'nobat' }, h('tbody', {}, dayItems(d).map(x => row([x.name, x.planned])))),
       open && S?.can_add && [h('div', { class: 'sec-h more' }, h('h2', {}, 'إضافة نوبة')), h('p', { class: 'soft noprint' }, 'اكتب اسم النوبة ووقتها ثم «تسجيل»، وتأخذ مكانها حسب وقتها بين نوبات اليوم، ويظهر لك سطر فارغ للنوبة التالية.'),
         h('table', { class: 'nobat' }, h('tbody', {}, row(['نوبة إضافية', ''], true)))]),
     h('section', {}, h('h2', {}, 'موقف القوة'), d.strength ? [h('div', { class: 'force' }, [['القوة', d.strength], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', d.strength - rest - d.partial]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l)))),
@@ -128,6 +127,8 @@ function dailyForm(d, S, items) {
     const f = (l, c, cls = '') => h('label', { class: 'field ' + cls }, h('span', {}, l), c), t = (l, c) => h('div', { class: 'field' }, h('span', {}, l), c);
     row.box = h('fieldset', { class: 'dr-row' }, h('div', { class: 'dr-h' }, el.type || h('h3', {}, name), st), t('الوقت المقرر', el.planned), t('الوقت الفعلي', el.actual), f('التنفيذ', el.done), f('مكونات النوبة', el.contents, 'dr-w'), f('ملاحظات', el.notes, 'dr-w'));
     row.box.addEventListener('input', () => { box.dataset.dirty = '1'; sync(); }); row.box.addEventListener('change', sync);
+    /* النوبة تنتقل إلى مكانها حسب وقتها بعد الخروج من خاناتها */
+    row.box.addEventListener('focusout', e => { if (!e.relatedTarget || !row.box.contains(e.relatedTarget)) setTimeout(() => settle(box, row.box, b => { const v = rows.find(x => x.box === b).values(); return v.planned || v.actual; })); });
     sync(); row.was = JSON.stringify(values()); rows.push(row); box.append(row.box);
     return row;
   };
