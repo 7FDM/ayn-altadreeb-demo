@@ -117,8 +117,8 @@ const SHIFT_HEAD = ['النوبة', 'المقرر', 'الفعلي', 'الحال�
 const state = (text, cls) => { const p = pill(text, cls); p.dataset.state = '1'; return p; };
 const pill = (text, cls = '') => h('span', { class: 'pill ' + cls }, arabic(text));
 const flow = rows => h('div', { class: 'pr-f' }, rows.map(([small, name, foot, pills, cls]) => h('div', { class: cls || '' }, h('div', {}, h('small', {}, small), h('b', {}, name), h('small', {}, foot)), h('p', {}, pills))));
-/* نوبات اليوم: الاسم، ثم الوقت المقرر في عمود وحده، ثم التنفيذ */
-const dayFlow = rows => h('div', { class: 'pr-f day' }, h('div', { class: 'hd' }, ['النوبة', 'الوقت المقرر', 'التنفيذ والملاحظات'].map(t => h('span', {}, t))), rows.map(([time, name, pills], i) => h('div', { class: i % 2 ? 'alt' : '' }, h('div', {}, h('b', {}, name)), h('time', { class: time ? '' : 'none' }, time || 'غير محدد'), h('p', {}, pills))));
+/* نوبات اليوم: الوقت المقرر في عمود وحده على اليمين، ثم الاسم، ثم التنفيذ */
+const dayFlow = rows => h('div', { class: 'pr-f day' }, h('div', { class: 'hd' }, ['المقرر', 'النوبة', 'التنفيذ والملاحظات'].map(t => h('span', {}, t))), rows.map(([time, name, pills], i) => h('div', { class: i % 2 ? 'alt' : '' }, h('time', { class: time ? '' : 'none' }, time || 'غير محدد'), h('div', {}, h('b', {}, name)), h('p', {}, pills))));
 const bars = rows => { const max = Math.max(1, ...rows.map(r => r[1])); return h('div', { class: 'pr-b' }, rows.map(([k, v]) => h('div', {}, h('span', {}, k), h('i', {}, h('u', { style: { width: v / max * 100 + '%' } })), h('b', {}, arabic(v))))); };
 const panel = (title, ...x) => h('div', { class: 'pr-x' }, h('h3', {}, title), x);
 const tally = (rows, fn) => Object.entries(rows.reduce((a, r) => { const k = fn(r); a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
