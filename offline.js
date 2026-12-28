@@ -93,6 +93,14 @@ function Offline(raw, token) {
   let floor = 0, records = 0, fresher = 0;
   const wrote = section => { fresher = Date.now(); if (section && section !== 'breaks') records = fresher; else floor = fresher; };
   const floorOf = p => /^(day|week|records\/)/.test(p) ? Math.max(floor, records) : floor;
+  /* هل يفتح الموقع في هذا الجهاز دون اتصال بعد إطفائه؟ وحتى متى */
+  async function standby() {
+    let kept = false; try { kept = localStorage.getItem('ayn-session') === token(); } catch { /* التخزين مغلق */ }
+    if (!kept) return 'هذا الجهاز لا يفتح الموقع بدون إنترنت بعد إطفائه، لأنك دخلت دون اختيار «أبقني داخلًا». سجّل الخروج ثم ادخل من جديد مع اختيارها.';
+    const page = await caches.match(new URL('./', location.href).href), all = await Promise.all(['state', 'schema'].map(peek));
+    if (!page || all.includes(null)) return 'لم يكتمل تجهيز هذا الجهاز للعمل بدون إنترنت. ابقَ متصلًا دقيقة ثم افتح هذه الصفحة من جديد.';
+    return `هذا الجهاز جاهز: يفتح الموقع بدون إنترنت بعد إطفائه، حتى ${longDate(new Date(Math.min(...all.map(x => x.at)) + KEEP).toLocaleDateString('en-CA'))}. وكل فتح مع اتصال يمد المدة 30 يومًا.`;
+  }
   /* متى وصل المحفوظ من الخادم؟ صفر إن كان ناقصًا فلا يُعرض قبل سؤال الخادم */
   async function ageOf(path, q) {
     if (path === 'version' || path === 'search' || path.startsWith('record/')) return 0;
@@ -321,7 +329,7 @@ function Offline(raw, token) {
         }
       }
       const saved = await quiet(recall(p, q));
-      if (!saved) throw say(p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
+      if (!saved) throw say(p === 'state' && token() ? 'لم يتصل هذا الجهاز بالإنترنت منذ 30 يومًا. اتصل مرة ليفتح الموقع من جديد. ما سجلته ولم يُرفع محفوظ في الجهاز' : p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
       if (p === 'state') signedAs(saved);
       return reply(shown[p] = await present(p, q, saved));
     }
@@ -358,7 +366,8 @@ function Offline(raw, token) {
   /* ---------- العرض من الجهاز ثم التحديث ---------- */
   const reads = new Set(), shown = {}, asking = new Set();
   let first = true;
-  function signedAs(s) { me = { id: s.user.id, name: s.user.name }; draw(); if (first) { first = false; setTimeout(sync, 0); setTimeout(() => quiet(stock()), 3000); } }
+  function signedAs(s) { me = { id: s.user.id, name: s.user.name }; draw(); if (first) { first = false; navigator.storage?.persist?.().catch(() => {});          // ألا يحذف المتصفح المحفوظ عند امتلاء الجهاز
+    setTimeout(sync, 0); setTimeout(() => quiet(stock()), 3000); } }
   /* يسأل الخادم عن صفحة عُرضت من المحفوظ، ولا يعيد رسمها إلا إن تغير فيها شيء */
   async function renew(p, q, path, before) {
     if (asking.has(path)) return;
@@ -432,7 +441,7 @@ function Offline(raw, token) {
   async function stock() {
     if (down || !App.schema || document.hidden || Date.now() - stocked < 3600000) return;
     stocked = Date.now();
-    const { sections, can } = App.schema, t = today(), week = addDays(t, -7), list = [];
+    const { sections, can } = App.schema, t = today(), week = addDays(t, -7), list = ['state', 'schema'];
     if (can.day || can.daily) list.push('day?date=' + t, 'day?date=' + addDays(t, -1));
     for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -30)}&to=${addDays(t, 6)}`);
     if (can.week) list.push('week?start=' + t, 'week?start=' + week);          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
@@ -556,7 +565,7 @@ function Offline(raw, token) {
   addEventListener('offline', () => setDown(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   setInterval(() => { if (!document.hidden) sync(); }, PROBE);
-  return { call, wipe, blobOf,
+  return { call, wipe, blobOf, standby,
     /* بداية رسم صفحة: ما يُقرأ بعدها هو ما تعرضه */
     turn: () => reads.clear(),
     /* تغير شيء في الخادم: كل محفوظ قبل الآن يُسأل عنه حين يُفتح */
