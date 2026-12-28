@@ -6,22 +6,29 @@ const Demo = (() => {
   const boxes = () => ['localStorage', 'sessionStorage'].map(k => { try { return window[k]; } catch { return null; } }).filter(Boolean);
   let memory = '';                                  // متصفح يمنع التخزين: يبقى الدخول حتى إغلاق الصفحة
   const token = () => boxes().map(b => b.getItem(KEY)).find(Boolean) || memory;
-  const forget = () => { memory = ''; boxes().forEach(b => b.removeItem(KEY)); };
+  const forget = () => { memory = ''; boxes().forEach(b => b.removeItem(KEY)); off.wipe(); };
   const keep = (t, long) => { forget(); memory = t; try { (long ? localStorage : sessionStorage).setItem(KEY, t); } catch { /* مغلق */ } };
 
-  async function call(path, o = {}) {
-    if (path === '/api/students/parse') return parse(o);
-    const url = new URL(meta('server') + path.slice(4)), mine = token(), headers = {};
+  /* tok: رمز محدد بدل الحالي. ms: أقصى انتظار */
+  async function raw(path, o = {}, { tok, ms } = {}) {
+    const url = new URL(meta('server') + path.slice(4)), mine = tok || token(), headers = {};
     url.searchParams.set('forceFunctionRegion', meta('region'));        // قرب القاعدة، فالطلب الواحد يسألها مرات
     for (const [k, v] of Object.entries(o.headers || {})) if (/^(content-type|x-filename)$/i.test(k)) headers[k] = v;
     if (mine) headers['X-Ayn-Session'] = mine;
-    const r = await fetch(url, { method: o.method || 'GET', headers, body: o.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(o.body instanceof Blob ? 180000 : 30000) });
+    const r = await fetch(url, { method: o.method || 'GET', headers, body: o.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(ms || (o.body instanceof Blob ? 180000 : 30000)) });
     if (r.ok && (path === '/api/login' || path === '/api/setup')) { const { token: t } = await r.json(); keep(t, path === '/api/setup' || JSON.parse(o.body).remember); return Response.json({}); }
-    if (r.ok && path === '/api/logout' || r.status === 401 && path !== '/api/login' && mine === token()) forget();
+    if (r.status === 401 && path !== '/api/login' && mine === token()) forget();
+    return r;
+  }
+  const off = Offline(raw, token);
+  async function call(path, o = {}) {
+    if (path === '/api/students/parse') return parse(o);
+    const r = await off.call(path, o);
+    if (r.ok && path === '/api/logout') forget();          // ودون اتصال أيضًا: يخرج من هذا الجهاز
     return r;
   }
   async function save(path, name) {
-    const r = await call('/api/' + path);
+    const kept = path.startsWith('files/q:') && off.blobOf(path.slice(6)), r = kept ? new Response(kept) : await call('/api/' + path);
     if (!r.ok) throw new Error((await r.json()).error);
     const a = document.createElement('a'), url = URL.createObjectURL(await r.blob());
     a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
@@ -42,5 +49,6 @@ const Demo = (() => {
     const out = await new Promise((ok, no) => { wait.set(id, { ok, no }); reader.postMessage({ id, name, bytes }); });
     return Response.json(out.error ? { error: out.error } : { rows: out.rows }, { status: out.error ? 400 : 200 });
   }
-  return { call, save, every: 30000, down: () => 'تعذر الوصول إلى الخادم. تأكد من الاتصال بالإنترنت ثم أعد المحاولة' };
+  navigator.serviceWorker?.register('sw.js').catch(e => console.warn('sw', e));
+  return { ...off, call, save, every: 30000 };
 })();

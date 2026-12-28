@@ -104,6 +104,7 @@ async function api(method, path, body, headers = {}) {
   return out;
 }
 function toast(msg, bad) {
+  if (!bad) msg = Demo.local?.() || msg;
   const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, icon(bad ? 'alert' : 'check'), msg);
   $('#toasts').append(t);
   setTimeout(() => t.remove(), bad ? 7000 : 3500);

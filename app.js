@@ -103,12 +103,12 @@ function shell() {
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
-    h('button', { onclick: e => act(e, async () => { await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
+    h('button', { onclick: e => act(e, async () => { if (Demo.leave && !Demo.leave()) return; await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
   $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, brandLogo(), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       App.schema.can.search && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
       allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
-    nav, h('div', { class: 'page' }, acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
+    nav, h('div', { class: 'page' }, Demo.bar?.(), acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
       App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'),
       App.trial && h('div', { class: 'demo' }, 'فترة التجربة: البيانات مختلقة. لا تُدخل أسماء حقيقية قبل موافقة الجهة.'), h('div', { class: 'tabs', id: 'tabs' }), h('main', { id: 'main', tabindex: -1 }), rights())));
 }
@@ -134,7 +134,7 @@ async function route() {
     $('#tip').hidden = true;
     $('#main').replaceChildren(...[page].flat(4).filter(Boolean));
     document.title = `${$('#main h1')?.textContent || title(base)} | ${App.brand.name}`;
-    $('#live').textContent = `آخر تحديث ${nowTime()}`;
+    $('#live').textContent = Demo.seen?.() || `آخر تحديث ${nowTime()}`;
     scrollTo(0, same ? y : 0);
     badge();
   } catch (e) {

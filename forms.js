@@ -166,7 +166,7 @@ async function sectionPage(sec) {
     const rows = recs.filter(r => (!st.pick || r.data[pf.key] === st.pick) && (!st.q || JSON.stringify([Object.values(r.data), r.student, r.author]).includes(st.q)));
     info.textContent = `عدد السجلات: ${rows.length}`; empty.hidden = rows.length > 0;
     body.replaceChildren(...rows.map(r => h('tr', { class: 'click', onclick: e => { if (!e.target.closest('button')) openRecord(sec, r); } },
-      cell('التاريخ', h('button', { class: 'link', onclick: () => openRecord(sec, r) }, shortDate(r.date))), cols.map(f => cell(f.label, show(f, r), f.type === 'long' ? 'long' : '')), cell('مرفقات', r.files.length ? [icon('clip'), ` ${r.files.length}`] : '', r.files.length ? '' : 'none'))));
+      cell('التاريخ', [h('button', { class: 'link', onclick: () => openRecord(sec, r) }, shortDate(r.date)), r.waiting && [' ', chip('warn', 'بانتظار الرفع')]]), cols.map(f => cell(f.label, show(f, r), f.type === 'long' ? 'long' : '')), cell('مرفقات', r.files.length ? [icon('clip'), ` ${r.files.length}`] : '', r.files.length ? '' : 'none'))));
   };
   const dt = k => h('input', { type: 'date', value: st[k], onchange: e => { if (e.target.value) { st[k] = e.target.value; e.target.blur(); route(); } } });
   const pickOpts = [...new Set([...(pf.options || App.schema.schedule.map(x => x[0])), ...recs.map(r => r.data[pf.key]).filter(Boolean)])];
