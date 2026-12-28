@@ -184,6 +184,24 @@ route('DELETE', 'records/(\\d+)', async (x, rid) => {
   return {};
 });
 
+/** ما يسري في يوم: آخر ما كُتب له أو لما قبله */
+async function strengthAt(x: Ctx, d: string): Promise<{ from: string; counts: schema.Counts }> {
+  const [r] = await x.c`select date, counts from ayn.strength where date <= ${d} order by date desc limit 1`;
+  return { from: r?.date ?? '', counts: Object.fromEntries(schema.COMPANIES.map(([k]) => [k, r?.counts[k] ?? null])) };
+}
+/* was: ما كان ظاهرًا لمن كتب. إن تغير بعده يُرفض الحفظ حتى لا يمحو تعديل قديم رُفع متأخرًا ما هو أحدث منه */
+route('PUT', 'strength', async x => {
+  x.need('strength');
+  const d = parseDate(x.body.date), counts = schema.cleanCounts(x.body.counts), old = await strengthAt(x, d);
+  if (d > today()) throw new Bad('لا تُكتب القوة ليوم لم يأتِ بعد');
+  await unlocked(x, 'strength', d);
+  if (x.body.was != null && !schema.sameCounts(schema.cleanCounts(x.body.was), old.counts) && !schema.sameCounts(counts, old.counts)) throw new Bad('عدّل شخص آخر قوة السرايا قبلك. راجع الأرقام ثم احفظ من جديد', 409);
+  await x.c`insert into ayn.strength values (${d}, ${x.c.json(counts)}, ${x.u.name}, ${now()}) on conflict (date) do update set counts = excluded.counts, by = excluded.by, at = excluded.at`;
+  await x.bump();
+  await x.audit(x.u.name, 'تعديل قوة السرايا', { date: d, before: old.counts, after: counts });
+  return {};
+});
+
 route('GET', 'day', async x => {
   x.need('day', 'daily');
   const d = x.date('date', today()), recs = await load(x, d, d), day = stats.byDay(recs).get(d) || {}, st = await students(x), w = x.words;
@@ -192,7 +210,7 @@ route('GET', 'day', async x => {
   const on_break = (await load(x, addDays(d, -120), d, ['breaks'])).map(r => ({ r, until: addDays(r.date, r.data.days - 1), s: st.get(r.data.student_id) })).filter(b => b.until >= d)
     .map(({ r, until, s }) => ({ name: s?.name ?? '', number: s?.number ?? '', platoon: s?.platoon ?? '', injury: r.data.injury, cause: r.data.cause, until }));
   return { partial: plans.filter(p => p.stage === 1 || p.stage === 2).length, date: d, records: await view(x, recs), approval: approval || null, missing: stats.missing(day).filter(k => shown.includes(k)),
-    strength: [...st.values()].filter(s => s.active).length, on_break, schedule: x.get('schedule'),
+    strength: [...st.values()].filter(s => s.active).length, on_break, schedule: x.get('schedule'), companies: { list: schema.COMPANIES, ...await strengthAt(x, d) },
     indexes: schema.INDEXES.filter(([k]) => shown.includes(stats.sectionOf(k))).map(([k, l]) => ({ key: k, label: w[`i.${k}`] ?? l, value: stats.rnd(stats.index(k, day[stats.sectionOf(k)] || [], x.late)) })) };
 });
 
@@ -243,6 +261,9 @@ route('POST', 'approve', async x => {
   if ((await x.c`select 1 from ayn.approvals where date = ${d}`).length) throw new Bad('هذا اليوم معتمد مسبقًا', 409);
   const note = text(x.body.note, 'ملاحظة الاعتماد', 1000);
   await x.c`insert into ayn.approvals values (${d}, ${x.u.name}, ${now()}, ${note})`;
+  /* اليوم المعتمد يحتفظ بقوته، فلا يغيرها ما يُكتب بعدها ليوم سابق */
+  const { from, counts } = await strengthAt(x, d);
+  if (from) await x.c`insert into ayn.strength values (${d}, ${x.c.json(counts)}, ${x.u.name}, ${now()}) on conflict (date) do nothing`;
   await x.audit(x.u.name, 'اعتماد الإيجاز', { date: d, note });
   return {};
 });
@@ -574,7 +595,7 @@ route('GET', 'backup', async x => {
   x.need('admin');
   const out: Data = { at: now(), settings: { ...x.settings } };
   out.users = await x.c`select id, username, name, role, active, perms, last_login from ayn.users order by id`;
-  for (const t of ['students', 'records', 'returns', 'return_log', 'approvals', 'acks', 'files', 'audit']) out[t] = await x.c`select * from ${x.c('ayn.' + t)}`;
+  for (const t of ['students', 'records', 'returns', 'return_log', 'approvals', 'acks', 'strength', 'files', 'audit']) out[t] = await x.c`select * from ${x.c('ayn.' + t)}`;
   return out;
 });
 
