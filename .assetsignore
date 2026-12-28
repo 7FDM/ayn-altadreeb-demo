@@ -1,0 +1,9 @@
+.*
+node_modules
+supabase
+cloudflare
+README.md
+stamp.py
+wrangler.jsonc
+package.json
+package-lock.json
