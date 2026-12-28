@@ -17,6 +17,6 @@ for html in ("index.html", "demo.html"):
     (ROOT / html).write_text(page)
 
 names = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-files = {n: sha(n) for n in sorted(names) if n and n not in SKIP and not n.startswith(("pyodide/", ".github/", "supabase/"))}
+files = {n: sha(n) for n in sorted(names) if n and n not in SKIP and not n.startswith(("pyodide/", ".github/", "supabase/", "cloudflare/"))}
 (ROOT / "version.json").write_text(json.dumps({"files": files}, indent=1) + "\n")
 print(len(files), "files stamped")
