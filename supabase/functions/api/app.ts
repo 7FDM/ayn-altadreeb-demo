@@ -588,6 +588,20 @@ export function server(sql: any, store: Store) {
     x.u = u;
   }
 
+  /* جهاز انقطع اتصاله قبل وصول الرد يعيد الطلب نفسه برقم العملية نفسه (op)، فيأخذ الرد الأول ولا يتكرر الحفظ.
+     لا يُحفظ مع الرقم صاحبه، لأن الاقتراح قد يكون بلا اسم */
+  async function once<T>(x: Ctx, fn: () => Promise<T>): Promise<T> {
+    const op = x.req.query.get('op');
+    if (!op || x.req.method === 'GET') return fn();
+    if (!/^[0-9a-f-]{36}$/.test(op)) throw new Bad('رقم العملية غير صحيح');
+    const [was] = await x.c`select result from ayn.ops where op = ${op}`;
+    if (was) return was.result;
+    const out = await fn();
+    await x.c`delete from ayn.ops where at < now() - interval '60 days'`;
+    await x.c`insert into ayn.ops (op, result) values (${op}, ${x.c.json(out as any)})`;
+    return out;
+  }
+
   async function json(req: Request_): Promise<Data> {
     let b: any;
     try { b = JSON.parse(new TextDecoder().decode(await req.bytes(MB)) || '{}'); } catch (e) { if (e instanceof Bad) throw e; }
@@ -633,6 +647,8 @@ export function server(sql: any, store: Store) {
   async function upload(req: Request_, rid: number) {
     const name = text(req.filename, 'اسم الملف', 150, true).replace(/[\\/:*?"<>|\n\t]/g, '_'), ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
     if (!own(SNIFF, ext)) throw new Bad('الأنواع المسموحة: PDF وصور PNG وJPG وملفات Word وExcel وPowerPoint');
+    const repeated = async (x: Ctx) => { await signed(x); const op = req.query.get('op'); return !!op && (await x.c`select 1 from ayn.ops where op = ${op}`).length > 0; };
+    if (await tx(false, req, repeated)) return {};
     const check = async (x: Ctx) => {
       await signed(x);
       const { u } = x, r = await getRecord(x, rid);
@@ -648,8 +664,11 @@ export function server(sql: any, store: Store) {
     try {
       await tx(true, req, async x => {
         await check(x);
-        await x.c`insert into ayn.files (record_id, name, stored, size) values (${rid}, ${name}, ${stored}, ${data.length})`;
-        await x.audit(x.u.name, 'إضافة مرفق', { record: rid, name });
+        await once(x, async () => {
+          await x.c`insert into ayn.files (record_id, name, stored, size) values (${rid}, ${name}, ${stored}, ${data.length})`;
+          await x.audit(x.u.name, 'إضافة مرفق', { record: rid, name });
+          return {};
+        });
       });
     } catch (e) { await store.del([stored]); throw e; }
     return {};
@@ -703,7 +722,7 @@ export function server(sql: any, store: Store) {
       if (args.some(a => /^\d{10,}$/.test(a))) break;
       if (path === '/api/password') await attempt([`pw:${await sha(req.session)}`, 6]);
       let after: (() => Promise<void>) | null = null, me!: User;
-      const out = await tx(write, req, async x => { await signed(x); x.body = body; me = x.u; const r = await fn(x, ...args); after = x.after; return r; });
+      const out = await tx(write, req, async x => { await signed(x); x.body = body; me = x.u; return once(x, async () => { const r = await fn(x, ...args); after = x.after; return r; }); });
       if (after) await (after as () => Promise<void>)().catch(e => console.error('after', e));       // الحفظ تم، وملف زائد في المخزن لا يضر
       await touch(me);
       return ok(out);
