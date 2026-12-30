@@ -323,10 +323,10 @@ const Save = (() => {
 
   /* ================= Excel: صفحة لكل فقرة، والأرقام أرقام تُحسب وتُفرز ================= */
   async function xlsx(paper, title) {
-    const C = colors(), head = q => txt(paper.querySelector(`.pr-h ${q}`)), notes = [...paper.querySelectorAll('.pr-n p')].map(p => { const b = txt(p.querySelector('b')); return [b.replace(/:\s*$/, ''), western(txt(p).slice(b.length).trim())]; });
-    const first = { name: 'الملخص', title: western(head('h1')), sub: western(['.org b', '.unit', '.ttl p'].map(head).filter(Boolean).join('، ')), head: ['البند', 'القيمة', 'توضيح'], rows: [...kids(paper.querySelector('.kq')).map(c => { const [b, ...x] = kids(c.children[1]).map(txt); return [b, western(txt(c.querySelector('.rg b'))), western(x.filter(Boolean).join('، '))]; }), ...notes] };
+    const C = colors(), head = q => txt(paper.querySelector(`.pr-h ${q}`)), notes = [...paper.querySelectorAll('.pr-n p')].map(p => { const b = txt(p.querySelector('b')); return [b.replace(/:\s*$/, ''), digits(txt(p).slice(b.length).trim())]; });
+    const first = { name: 'الملخص', title: digits(head('h1')), sub: digits(['.org b', '.unit', '.ttl p'].map(head).filter(Boolean).join('، ')), head: ['البند', 'القيمة', 'توضيح'], rows: [...kids(paper.querySelector('.kq')).map(c => { const [b, ...x] = kids(c.children[1]).map(txt); return [b, digits(txt(c.querySelector('.rg b'))), digits(x.filter(Boolean).join('، '))]; }), ...notes] };
     /* فقرة عُدلت على الورقة تُكتب كما صارت فيها، وما بعدها من جداول تفصيلية يبقى من السجلات */
-    const w = el => western(txt(el)), shapes = {
+    const w = el => digits(txt(el)), shapes = {
       TABLE: el => [[...el.rows[0].cells].map(w), [...el.rows].slice(1).map(r => [...r.cells].map(c => ({ v: w(c), tone: toneOf(c) })))],
       'pr-v': el => [['اليوم', 'في الوقت', 'متأخرة أو جزئية', 'لم تُنفذ'], kids(el).map(d => [w(d.querySelector('small')), ...['good', 'warn', 'bad'].map(k => w(d.querySelector('.' + k)) || 0)])],
       'pr-g': el => [['بداية الأسبوع', 'المؤشر العام'], kids(el).map(d => [w(d.querySelector('small')), w(d.querySelector('b'))])],
@@ -336,7 +336,7 @@ const Save = (() => {
     const sheets = [first, ...[...paper.querySelectorAll('.pr-p')].flatMap(p => p.changed || !p.sheets ? [seen(p), ...(p.sheets || []).slice(1)] : p.sheets).filter(s => s.rows.length)];
     /* الأنماط: 0 عادي، 1 عنوان الأعمدة، 2 خلية، 3 عنوان الصفحة، 4 تحت العنوان، ثم ألوان التقدير */
     const tones = ['good', 'ok', 'warn', 'bad'], ref = (c, r) => { let s = ''; for (c++; c; c = (c - 1) / 26 | 0) s = String.fromCharCode(65 + (c - 1) % 26) + s; return s + r; };
-    const value = (v, c, r, style) => { const n = v && typeof v === 'object' ? v.v : v, st = v?.tone ? 5 + tones.indexOf(v.tone) : style, isNum = typeof n === 'number' || typeof n === 'string' && /^-?\d{1,9}(\.\d+)?$/.test(n) && !/^0\d/.test(n); return n == null || n === '' ? `<c r="${ref(c, r)}" s="${st}"/>` : isNum ? `<c r="${ref(c, r)}" s="${st}"><v>${+n}</v></c>` : `<c r="${ref(c, r)}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(n)}</t></is></c>`; };
+    const value = (v, c, r, style) => { const m = v && typeof v === 'object' ? v.v : v, n = typeof m === 'string' ? digits(m) : m, st = v?.tone ? 5 + tones.indexOf(v.tone) : style, isNum = typeof n === 'number' || typeof n === 'string' && /^-?\d{1,9}(\.\d+)?$/.test(n) && !/^0\d/.test(n); return n == null || n === '' ? `<c r="${ref(c, r)}" s="${st}"/>` : isNum ? `<c r="${ref(c, r)}" s="${st}"><v>${+n}</v></c>` : `<c r="${ref(c, r)}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(n)}</t></is></c>`; };
     const sheet = s => {
       const rows = [], top = s.title ? 3 : 0, w = s.head.map((h, i) => Math.min(60, Math.max(10, ...[h, ...s.rows.map(r => (r[i] && typeof r[i] === 'object' ? r[i].v : r[i]) ?? '')].map(t => Math.max(...String(t).split('\n').map(l => l.length)) * 1.15 + 3))));
       if (s.title) rows.push(`<row r="1" ht="26" customHeight="1">${value(s.title, 0, 1, 3)}</row>`, `<row r="2">${value(s.sub, 0, 2, 4)}</row>`);
@@ -363,7 +363,7 @@ const Save = (() => {
     const paper = document.querySelector('#main .pr'), [make, type] = KINDS[kind];
     if (!paper) throw new Error('افتح التقرير أولًا ثم احفظه');
     await Promise.all([...paper.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
-    const title = `${western(paper.querySelector('.pr-h h1').textContent)} ${date}`, bytes = await make(paper, title);
+    const title = `${digits(paper.querySelector('.pr-h h1').textContent)} ${date}`, bytes = await make(paper, title);
     return new File([bytes], `${title.replace(/[\\/:*?"<>|]/g, ' ')}.${kind}`, { type });
   }
   function download(file) {

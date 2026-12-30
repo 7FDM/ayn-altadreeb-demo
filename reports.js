@@ -35,7 +35,7 @@ function dayStrip(d) {
   return h('section', { class: 'strip', 'aria-label': 'نوبات اليوم على خط الزمن' }, h('div', { class: 'key' }, [['ok', 'في الوقت'], ['late', `متأخرة أكثر من ${count(App.brand.late, W.min)} أو لم تُنفذ`], ['wait', 'لم تُسجل']].map(([c, l]) => h('span', {}, h('i', { class: c }), l)), d.date === today() && h('span', {}, `الساعة الآن ${nowTime()}`)),
     h('div', { class: 'rail' }, d.date === today() && now >= lo && now <= hi && h('span', { class: 'now', style: { right: nowAt(now) } }), items.map((it, i) => {
       const s = shiftState(it.r), at = it.r?.data.actual;
-      return h('div', { class: 'nob' + (i % 2 ? ' up' : ''), style: { right: place(mins(it.t), i) } }, tip(h('span', { class: 'dot ' + s[2] }), `${it.name}، المقرر ${it.t}${at ? `، البداية ${at}` : ''}${it.r?.data.ended ? `، الانتهاء ${it.r.data.ended}، المتوسط ${midTime(it.r.data)}` : ''}، ${s[1]}`), h('div', { class: 'tx' }, h('b', {}, at || it.t), it.name));
+      return h('div', { class: 'nob' + (i % 2 ? ' up' : ''), style: { right: place(mins(it.t), i) } }, tip(h('span', { class: 'dot ' + s[2] }), `${it.name}، المقرر ${it.t}${at ? `، البداية ${at}` : ''}${it.r?.data.ended ? `، الانتهاء ${it.r.data.ended}${midTime(it.r.data) && `، المتوسط ${midTime(it.r.data)}`}` : ''}، ${s[1]}`), h('div', { class: 'tx' }, h('b', {}, at || it.t), it.name));
     })));
 }
 
@@ -74,7 +74,7 @@ async function dayPage() {
     const w = dialog(`انتهاء ${name}`, h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await api('PUT', 'records/' + r.id, { date: r.date, version: r.version, data: { ...r.data, ended: v() } }); w.close(); toast(`سُجل انتهاء ${name}`); refresh(); }); } },
       h('p', { class: 'soft gap' }, `بدأت الساعة ${r.data.actual}.`), h('div', { class: 'field' }, h('span', {}, 'وقت الانتهاء'), t), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }))));
   };
-  const times = (r, name) => [h('b', {}, r.data.actual), r.data.ended ? h('small', {}, `حتى ${r.data.ended}، المتوسط ${midTime(r.data)}`) : r.data.actual && open && ends && S.can_edit && h('button', { type: 'button', class: 'link noprint', onclick: () => finish(r, name) }, 'تسجيل الانتهاء')];
+  const times = (r, name) => [h('b', {}, r.data.actual), r.data.ended ? h('small', {}, `حتى ${r.data.ended}${midTime(r.data) && `، المتوسط ${midTime(r.data)}`}`) : r.data.actual && open && ends && S.can_edit && h('button', { type: 'button', class: 'link noprint', onclick: () => finish(r, name) }, 'تسجيل الانتهاء')];
   /* fresh: سطر فارغ يكتب المستخدم اسم نوبته */
   const row = ([name, planned], fresh) => {
     const r = !fresh && d.records.find(x => x.section === 'shifts' && x.data.type === name), s = shiftState(r);
