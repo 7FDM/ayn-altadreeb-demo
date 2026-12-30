@@ -35,7 +35,7 @@ function hbars(rows, o = {}) {
     h('span', { class: 'tr' }, h('i', { class: r.cls || 's1', style: { width: (r.value || 0) / max * 84 + '%' } }), h('b', {}, r.value))), r.tip || `${r.label}: ${r.value}`)));
 }
 /* فترة طويلة: يُكتب نحو ثمانية تواريخ تحت الرسم فلا تتداخل، والباقي يظهر عند لمس النقطة */
-const sparse = (n, i, label) => n <= 14 ? label : i % Math.ceil(n / 8) ? '' : h('span', { style: { display: 'flex', justifyContent: 'center', whiteSpace: 'nowrap' } }, label);
+const sparse = (n, i, label) => n <= 14 ? label : i % Math.ceil(n / 8) ? '' : h('span', { style: { display: 'flex', 'justify-content': 'center', 'white-space': 'nowrap' } }, label);
 function columns(rows) {
   const top = Math.max(1, ...rows.map(r => r.value || 0)), last = rows.length - 1, peak = rows.findIndex(r => r.value === top);
   return h('div', { class: 'cols' }, rows.map((r, i) => tip(h('div', { class: 'col' },

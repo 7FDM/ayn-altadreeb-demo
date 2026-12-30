@@ -55,18 +55,22 @@ const btn = (label, onclick, o = {}) => h('button', { type: o.type || 'button', 
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const asDate = s => new Date(s + 'T12:00:00');
-const today = () => iso(new Date());
+/* الوقت الآن بتوقيت الرياض مهما كانت منطقة الجهاز الزمنية */
+const riyadh = () => { const d = new Date(); return new Date(d.getTime() + (180 + d.getTimezoneOffset()) * 60000); };
+const today = () => iso(riyadh());
 const addDays = (s, n) => { const d = asDate(s); d.setDate(d.getDate() + n); return iso(d); };
 const fmt = (s, o) => new Intl.DateTimeFormat('ar-KW-u-nu-latn-ca-gregory', o).format(asDate(s));
 const longDate = s => fmt(s, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const shortDate = s => fmt(s, { day: 'numeric', month: 'short' });
 const dayName = s => fmt(s, { weekday: 'long' });
 const stamp = s => `${shortDate(s.slice(0, 10))}، ${s.slice(11, 16)}`;
-const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const nowTime = () => { const d = riyadh(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
 /* مدة النوبة، ومتوسط وقت تنفيذها: منتصف ما بين البداية والانتهاء. ما ينتهي بعد منتصف الليل يُحسب من اليوم التالي */
 const lasted = d => (mins(d.ended) - mins(d.actual) + 1440) % 1440;
-const midTime = d => { if (!d?.actual || !d.ended) return ''; const m = Math.round(mins(d.actual) + lasted(d) / 2) % 1440; return `${pad(m / 60 | 0)}:${pad(m % 60)}`; };
+/* نوبة تمتد ساعات إلى اليوم التالي مثل نوبة النوم: وقت تنفيذها بدايتها، فمنتصفها بعد منتصف الليل لا معنى له */
+const overnight = d => Boolean(d?.actual && d.ended) && mins(d.ended) < mins(d.actual) && lasted(d) > 180;
+const midTime = d => { if (!d?.actual || !d.ended || overnight(d)) return ''; const m = Math.round(mins(d.actual) + lasted(d) / 2) % 1440; return `${pad(m / 60 | 0)}:${pad(m % 60)}`; };
 /* عدّ عربي سليم: [مفرد، مثنى، جمع، تمييز] */
 const count = (n, [one, two, few, many]) => n === 0 ? `لا ${many}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
 const W = { brk: ['استراحة واحدة', 'استراحتان', 'استراحات', 'استراحة'], day: ['يوم واحد', 'يومان', 'أيام', 'يوم'], min: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
