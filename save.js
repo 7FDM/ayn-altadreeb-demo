@@ -178,6 +178,14 @@ const Save = (() => {
               const [id, ratio] = seen.get(el.src), pad = parseFloat(s.paddingTop) || 0, w = b.width - 2 * pad, ht = b.height - 2 * pad, iw = Math.min(w, ht * ratio), ih = iw / ratio;
               out.push(`q ${L(iw)} 0 0 ${L(ih)} ${X(b.left + (b.width - iw) / 2)} ${Y(b.top + (b.height + ih) / 2)} cm /${id} Do Q`);
             }
+          } else if (el.tagName === 'svg') {
+            /* حلقة النسبة: دائرة كاملة ثم قوس بقدر النسبة من الأعلى */
+            const z = b.width / 80, ring = [...el.querySelectorAll('circle')];
+            for (const c of ring) {
+              const st = page.ownerDocument.defaultView.getComputedStyle(c), k = rgba(st.stroke), part = +(c.dataset.v ?? 100) / 100, n = Math.max(1, Math.ceil(part * 4)), a = part * 2 * Math.PI / n, q = 4 / 3 * Math.tan(a / 4), rad = 34 * z, cx = b.left + 40 * z, cy = b.top + 40 * z;
+              const at = (t, o = 0) => `${X(cx + rad * (Math.sin(t) + o * Math.cos(t)))} ${Y(cy - rad * (Math.cos(t) - o * Math.sin(t)))}`;
+              out.push(`q ${num(k[0])} ${num(k[1])} ${num(k[2])} RG ${L(parseFloat(st.strokeWidth) * z)} w ${at(0)} m`, ...Array.from({ length: n }, (_, i) => `${at(i * a, q)} ${at((i + 1) * a, -q)} ${at((i + 1) * a)} c`), 'S Q');
+            }
           } else for (const n of el.childNodes) {
             if (n.nodeType === 1) paint(n);
             else if (n.nodeType === 3) for (const m of n.data.matchAll(PIECE)) {
@@ -262,8 +270,9 @@ const Save = (() => {
   const rels = list => `${XML}<Relationships xmlns="${PKG}/relationships">${list.map(([id, type, target]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"/>`).join('')}</Relationships>`;
   const types = list => `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${list.map(([p, t]) => `<Override PartName="${p}" ContentType="application/vnd.openxmlformats-officedocument.${t}+xml"/>`).join('')}</Types>`;
   const hexOf = c => c.replace('#', '').toUpperCase(), mix = (c, part) => [0, 2, 4].map(i => Math.round(parseInt(hexOf(c).slice(i, i + 2), 16) * part + 255 * (1 - part)).toString(16).padStart(2, '0')).join('').toUpperCase();
-  const colors = () => { const { primary: p, accent: a } = App.brand; return { petrol: hexOf(p), brass: hexOf(a), line: mix(p, .2), page: mix(p, .07), brassSoft: mix(a, .14), good: ['DDF2DF', '0A5C17'], ok: ['EEF6E4', '15191B'], warn: ['FBEDC9', '6B4600'], bad: ['FBDEDD', '9C2021'] }; };
+  const colors = () => { const { primary: p, accent: a } = App.brand; return { petrol: hexOf(p), brass: hexOf(a), line: mix(p, .2), page: mix(p, .07), brassSoft: mix(a, .14), good: ['DDF2DF', '0A5C17'], ok: ['D9ECF2', '15191B'], warn: ['FBEDC9', '6B4600'], bad: ['FBDEDD', '9C2021'] }; };
   const TONES = { 't-green': 'good', 't-gray': 'ok', 't-yellow': 'warn', 't-red': 'bad', ok: 'good', warn: 'warn', bad: 'bad' };
+  const SOLID = { good: '1B8A5A', warn: 'B87400', bad: 'C4373A' };
   const toneOf = el => TONES[[...el.classList].find(c => TONES[c])];
 
   /* ================= Word: أجزاء الورقة نفسها جداول ونصوص قابلة للتعديل ================= */
@@ -280,7 +289,9 @@ const Save = (() => {
     const grid = (list, n, draw, fill) => { const rows = []; for (let i = 0; i < list.length; i += n) rows.push(Array.from({ length: n }, (_, j) => list[i + j] ? cell(draw(list[i + j]), FULL / n, { fill }) : cell('', FULL / n))); return table(even(n), rows); };
     const inside = {
       'TABLE': el => { const rows = [...el.rows], share = el.dataset.w.split(',').map(Number), all = share.reduce((a, b) => a + b, 0), cols = share.map(v => FULL * v / all);
-        return table(cols, rows.map(r => [...r.cells].map((c, i) => { const t = C[toneOf(c)], th = c.tagName === 'TH'; return cell(para(run(txt(c), small({ b: th || c.matches('.nm, .v'), color: th ? C.petrol : t?.[1] })), { center: !c.matches('.nm, .tx') }), cols[i], { fill: th ? C.page : t?.[0] }); })), { head: 1, flat: 1 }); },
+        return table(cols, rows.map(r => [...r.cells].map((c, i) => { const t = C[toneOf(c)], th = c.tagName === 'TH'; return cell(para(run(txt(c), small({ b: th || c.matches('.nm, .v'), color: th ? C.petrol : c.matches('.st') && t ? 'FFFFFF' : t?.[1] })), { center: !c.matches('.nm, .tx') }), cols[i], { fill: th ? C.page : c.matches('.st') && t ? SOLID[toneOf(c)] : t?.[0] }); })), { head: 1, flat: 1 }); },
+      'pr-v': el => { const list = kids(el), w = FULL / list.length; return table(even(list.length), [list.map(d => cell(para(run(txt(d.querySelector('small')), small({ b: 1, color: C.petrol })), { center: 1 }), w, { fill: C.page })), ...['good', 'warn', 'bad'].map(k => list.map(d => { const v = txt(d.querySelector('.' + k)); return cell(para(run(v, { b: 1, color: 'FFFFFF' }), { center: 1 }), w, { fill: v ? SOLID[k] : '' }); }))]); },
+      'lg': el => para(kids(el).flatMap((b, i) => [run(` ${txt(b)} `, small({ b: 1, color: 'FFFFFF', fill: SOLID[b.className] })), run('  ')]), { before: 60 }),
       'pr-g': el => { const list = kids(el), w = FULL / list.length; return table(even(list.length), [list.map(d => cell(para(run(txt(d.querySelector('small')), small({ color: 'FFFFFF', b: 1 })), { center: 1 }), w, { fill: C.petrol })), list.map(d => cell(para(run(txt(d.querySelector('b')), { b: 1, size: 24 }), { center: 1 }), w, { fill: d.matches('.cur') ? C.brassSoft : '' }))]); },
       'pr-2': el => grid(kids(el), el.children.length, p => [para(run(txt(p.querySelector('h3')), { b: 1, color: C.petrol }), { after: 40 }), ...[...p.querySelectorAll('li')].map(d => para([run(txt(d.firstElementChild) + ': ', small()), run(txt(d.lastElementChild), small({ b: 1 }))])), ...kids(p, 'p').map(x => para(run(txt(x), small())))]),
       'pr-k': el => para(run(txt(el), { size: 16, color: '636B6E' }), { before: 40 }),
@@ -288,8 +299,9 @@ const Save = (() => {
     const logo = paper.querySelector('.pr-h img'), pic = logo?.naturalWidth ? picture(logo) : null, side = pic ? 900000 : 0, [iw, ih] = pic ? [side * Math.min(1, pic.width / pic.height), side * Math.min(1, pic.height / pic.width)].map(Math.round) : [];
     const image = pic ? para(`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${iw}" cy="${ih}"/><wp:docPr id="1" name="الشعار"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${iw}" cy="${ih}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`, { center: 1 }) : '';
     const whole = {
-      'pr-h': el => { const d = kids(el, 'div')[0], w = [1700, FULL - 3400, 1700]; return table(w, [[cell(image, w[0], { fill: 'FFFFFF' }), cell([para(run(txt(d.children[0]), { b: 1, color: 'FFFFFF' }), { center: 1 }), para(run(txt(d.querySelector('.unit')), { color: 'FFFFFF' }), { center: 1 }), para(run(txt(d.querySelector('h1')), { b: 1, size: 34, color: 'FFFFFF' }), { center: 1 }), para(run(txt(d.querySelector('b')), { b: 1, color: C.brass }), { center: 1 })], w[1], { fill: C.petrol }), cell('', w[2], { fill: C.petrol })]], { edge: C.petrol }) + gap; },
-      'pr-c': el => { const n = el.children.length; return table(even(n), [kids(el).map(c => cell([para(run(txt(c.children[0]) || ' ', { b: 1, size: 32, color: c.matches('.hot') ? C.bad[1] : C.petrol }), { center: 1 }), para(run(txt(c.children[1]), small()), { center: 1 }), c.children[2] ? para(run(txt(c.children[2]), { size: 15, color: '636B6E' }), { center: 1 }) : ''], FULL / n))]) + gap; },
+      'pr-h': el => { const g = q => txt(el.querySelector(q)), w = [1700, (FULL - 1700) / 2, (FULL - 1700) / 2]; return table(w, [[cell(image, w[0], { fill: 'FFFFFF' }), cell([para(run(g('.org b'), { b: 1, size: 28, color: 'FFFFFF' })), para(run(g('.unit'), { color: 'FFFFFF' }))], w[1], { fill: C.petrol }), cell([para(run(g('h1'), { b: 1, size: 34, color: 'FFFFFF' }), { center: 1 }), para(run(g('.ttl p'), { b: 1, color: C.brass }), { center: 1 })], w[2], { fill: C.petrol })]], { edge: C.petrol }) + gap; },
+      'kq': el => { const n = el.children.length; return table(even(n), [kids(el).map(c => cell([para(run(txt(c.querySelector('.rg b')), { b: 1, size: 34, color: 'FFFFFF' }), { center: 1 }), ...kids(c.children[1]).map((p, i) => para(run(txt(p), small({ b: i !== 1, color: 'FFFFFF' })), { center: 1 }))], FULL / n, { fill: hexOf(c.dataset.c) }))], { edge: 'FFFFFF' }) + gap; },
+      'pr-w': el => kids(el).map(p => whole['pr-p'](p)).join(''),
       'pr-p': el => para(run(`${txt(el.querySelector('h2'))}`, { b: 1, size: 24, color: C.petrol }), { style: 'Heading1', keep: 1, line: C.brass, before: 120, after: 80 }) + kids(el).slice(1).map(c => inside[c.tagName === 'TABLE' ? 'TABLE' : c.classList[0]](c)).join('') + gap,
       'pr-n': el => table([FULL], [[cell(kids(el).map(p => { const b = p.querySelector('b'); return para([run(txt(b) + ' ', { b: 1 }), run(txt(p).slice(txt(b).length).trim())]); }), FULL, { fill: C.brassSoft })]], { edge: C.brass }) + gap,
       'pr-s': el => table(even(2), [kids(el).map(s => cell([para(run(txt(s.children[0]), { b: 1, color: C.petrol }), { center: 1, before: 120 }), para(run(txt(s.children[1]) || ' '), { center: 1 }), para(run('........................................'), { center: 1, before: 280 })], FULL / 2))], { bare: 1 }),
@@ -311,11 +323,12 @@ const Save = (() => {
 
   /* ================= Excel: صفحة لكل فقرة، والأرقام أرقام تُحسب وتُفرز ================= */
   async function xlsx(paper, title) {
-    const C = colors(), head = paper.querySelector('.pr-h > div'), notes = [...paper.querySelectorAll('.pr-n p')].map(p => { const b = txt(p.querySelector('b')); return [b.replace(/:\s*$/, ''), western(txt(p).slice(b.length).trim())]; });
-    const first = { name: 'الملخص', title: western(txt(head.querySelector('h1'))), sub: western([head.children[0], head.querySelector('.unit'), head.querySelector('b')].map(txt).filter(Boolean).join('، ')), head: ['البند', 'القيمة', 'توضيح'], rows: [...kids(paper.querySelector('.pr-c')).map(c => [txt(c.children[1]), western(txt(c.children[0])), western(txt(c.children[2]))]), ...notes] };
+    const C = colors(), head = q => txt(paper.querySelector(`.pr-h ${q}`)), notes = [...paper.querySelectorAll('.pr-n p')].map(p => { const b = txt(p.querySelector('b')); return [b.replace(/:\s*$/, ''), western(txt(p).slice(b.length).trim())]; });
+    const first = { name: 'الملخص', title: western(head('h1')), sub: western(['.org b', '.unit', '.ttl p'].map(head).filter(Boolean).join('، ')), head: ['البند', 'القيمة', 'توضيح'], rows: [...kids(paper.querySelector('.kq')).map(c => { const [b, ...x] = kids(c.children[1]).map(txt); return [b, western(txt(c.querySelector('.rg b'))), western(x.filter(Boolean).join('، '))]; }), ...notes] };
     /* فقرة عُدلت على الورقة تُكتب كما صارت فيها، وما بعدها من جداول تفصيلية يبقى من السجلات */
     const w = el => western(txt(el)), shapes = {
       TABLE: el => [[...el.rows[0].cells].map(w), [...el.rows].slice(1).map(r => [...r.cells].map(c => ({ v: w(c), tone: toneOf(c) })))],
+      'pr-v': el => [['اليوم', 'في الوقت', 'متأخرة أو جزئية', 'لم تُنفذ'], kids(el).map(d => [w(d.querySelector('small')), ...['good', 'warn', 'bad'].map(k => w(d.querySelector('.' + k)) || 0)])],
       'pr-g': el => [['بداية الأسبوع', 'المؤشر العام'], kids(el).map(d => [w(d.querySelector('small')), w(d.querySelector('b'))])],
       'pr-2': el => [['القسم', 'البند', 'العدد'], kids(el).flatMap(p => [...p.querySelectorAll('li')].map(d => [w(p.querySelector('h3')), w(d.firstElementChild), w(d.lastElementChild)]))],
     };
