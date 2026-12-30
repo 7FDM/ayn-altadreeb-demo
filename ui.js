@@ -120,17 +120,54 @@ async function api(method, path, body, headers = {}) {
   if (!r.ok) throw Object.assign(new Error(out.error || 'تعذر تنفيذ الطلب'), { status: r.status });
   return method === 'GET' ? inTime(out) : out;
 }
-/* إشعار قصير في طرف الشاشة. more سطر ثانٍ: اسم من تغيّر أو ما يترتب على العملية */
-function toast(msg, bad, more = '') {
+/* ---------- التراجع عن الحذف: كل حذف يُسجل هنا، وCtrl+Z يسترجع آخر ما حُذف ---------- */
+const UNDO = [];
+/* fn تعيد ما حُذف. place: مكانه في صفحة لم تُحفظ بعد، فيسقط التراجع بإغلاقها */
+function undoable(label, fn, place) { const x = { label, fn, place }; UNDO.push(x); if (UNDO.length > 50) UNDO.shift(); return x; }
+/* حذف وصل الخادم أو طابور الجهاز، ورقمه في الرد */
+const undoDelete = (r, label) => r?.undo ? undoable(label, async () => { await api('POST', 'undo/' + r.undo, {}); renewed(true); }) : null;
+/* حذف من صفحة لم تُحفظ بعد */
+const removed = (msg, label, fn, place) => toast(msg, false, label, undoable(label, fn, place));
+const forget = x => { const i = UNDO.indexOf(x); if (i >= 0) UNDO.splice(i, 1); };
+async function undo(x) {
+  if (x.busy || !UNDO.includes(x)) return;
+  x.busy = true;
+  try { await x.fn(); forget(x); x.toast?.remove(); toast('رجع ما حذفته', false, x.label); } catch (e) {
+    toast(e.message, true);
+    if (e.status === 401) return boot();
+    /* ما قد ينجح لاحقًا يبقى، ولا يحجب ما قبله. وانقطاع الاتصال يعيده في مكانه */
+    if ([409, 423].includes(e.status)) { forget(x); UNDO.unshift(x); } else if (e.status >= 400 && e.status < 500) { forget(x); x.toast?.remove(); }
+  } finally { x.busy = false; }
+}
+/* من يكتب في خانة يتراجع عن كتابته كالمعتاد */
+const typing = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|color|range)$/.test(el.type));
+function undoKey(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented || !(e.key.toLowerCase() === 'z' || e.code === 'KeyZ' && !/^[a-z]$/i.test(e.key))) return;
+  if (typing(e.target.ownerDocument?.activeElement)) return;
+  for (let i = UNDO.length; i--;) if (UNDO[i].place && !UNDO[i].place.isConnected) UNDO.splice(i, 1);
+  /* والنافذة مفتوحة: ما حُذف داخلها فقط */
+  const box = [...document.querySelectorAll('dialog[open]')].at(-1); if (box?.classList.contains('sure')) return;
+  const x = UNDO.findLast(x => box ? x.place && box.contains(x.place) : true);
+  if (x) { e.preventDefault(); undo(x); }
+}
+addEventListener('keydown', undoKey);
+
+/* الإشعارات داخل النافذة المفتوحة، وإلا لا تُضغط أزرارها. وترجع إلى الصفحة قبل إغلاقها */
+const seat = (to = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body) => { const box = $('#toasts'); if (box.parentElement !== to) to.append(box); if (box.showPopover && box.children.length && !box.matches(':popover-open')) box.showPopover(); return box; };
+const unseat = d => { if (d.contains($('#toasts'))) seat([...document.querySelectorAll('dialog[open]')].filter(x => x !== d).at(-1) || document.body); };
+/* إشعار قصير في طرف الشاشة. more سطر ثانٍ: اسم من تغيّر أو ما يترتب على العملية. back: ما يسترجعه زر «تراجع» */
+function toast(msg, bad, more = '', back = null) {
   const kept = !bad && Demo.local?.();          // حُفظ في الجهاز ولم يصل الخادم بعد
   if (kept) { msg = 'حُفظ في هذا الجهاز'; more = [more, kept].filter(Boolean).join('. '); }
-  const box = $('#toasts'), t = h('div', { class: 'toast' + (bad ? ' bad' : kept ? ' kept' : '') }, h('span', { class: 'mark' }, icon(bad ? 'alert' : kept ? 'clock' : 'check')), h('div', {}, h('b', {}, msg), more && h('p', {}, more)),
+  const box = seat(), t = h('div', { class: 'toast' + (bad ? ' bad' : kept ? ' kept' : '') }, h('span', { class: 'mark' }, icon(bad ? 'alert' : kept ? 'clock' : 'check')), h('div', {}, h('b', {}, msg), more && h('p', {}, more)),
+    back && h('button', { type: 'button', class: 'undo', title: 'Ctrl+Z', onclick: () => undo(back) }, icon('back'), 'تراجع'),
     h('button', { type: 'button', 'aria-label': 'إغلاق الإشعار', onclick: () => t.remove() }, icon('close')));
+  if (back) back.toast = t;
   /* فوق كل شيء، ولو كانت نافذة مفتوحة */
   if (box.showPopover) { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
-  let timer; const leave = () => { timer = setTimeout(() => { t.classList.add('off'); setTimeout(() => { t.remove(); if (!box.children.length && box.matches(':popover-open')) box.hidePopover(); }, 200); }, bad ? 7000 : more ? 5000 : 3500); };
+  let timer; const leave = () => { timer = setTimeout(() => { t.classList.add('off'); setTimeout(() => { t.remove(); if (!box.children.length && box.matches(':popover-open')) box.hidePopover(); }, 200); }, back ? 10000 : bad ? 7000 : more ? 5000 : 3500); };
   /* لا يختفي والمؤشر فوقه */
   t.addEventListener('pointerenter', () => clearTimeout(timer)); t.addEventListener('pointerleave', leave); leave();
 }
@@ -143,7 +180,7 @@ async function act(e, fn) {
 
 /* ---------- نافذة ---------- */
 function dialog(title, body, o = {}) {
-  const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title, onclose: () => { d.remove(); o.onclose?.(); } },
+  const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title, onclose: () => { unseat(d); d.remove(); o.onclose?.(); } },
     h('header', {}, h('h2', {}, title), btn('', () => tryClose(), { icon: 'close', cls: 'ghost', title: 'إغلاق' })), body);
   let dirty = false;
   const tryClose = async () => { if (!dirty || await confirmBox('إغلاق دون حفظ؟', 'لم تحفظ التغييرات، وستُفقد عند الإغلاق.', 'إغلاق دون حفظ')) d.close(); };
@@ -157,7 +194,7 @@ function dialog(title, body, o = {}) {
 function confirmBox(title, text, verb, { danger = true, no = 'إلغاء' } = {}) {
   return new Promise(ok => {
     let yes = false;
-    const stay = btn(no, () => d.close()), d = h('dialog', { class: 'sure' + (danger ? ' danger' : ''), role: 'alertdialog', 'aria-labelledby': 'sure-t', 'aria-describedby': 'sure-p', onclose: () => { d.remove(); ok(yes); } },
+    const stay = btn(no, () => d.close()), d = h('dialog', { class: 'sure' + (danger ? ' danger' : ''), role: 'alertdialog', 'aria-labelledby': 'sure-t', 'aria-describedby': 'sure-p', onclose: () => { unseat(d); d.remove(); ok(yes); } },
       h('div', { class: 'mark' }, icon(danger ? 'alert' : 'help')), h('h2', { id: 'sure-t' }, title), h('p', { id: 'sure-p' }, text),
       h('footer', {}, btn(verb, () => { yes = true; d.close(); }, { cls: danger ? 'stop' : 'main' }), stay));
     /* ضغطة خارج النافذة تلغي */

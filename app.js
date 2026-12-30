@@ -17,7 +17,7 @@ function applyBrand(b) {
   try { localStorage.setItem('ayn-look', JSON.stringify({ primary: b.primary, accent: b.accent, chart: b.chart, size: b.size, head: b.head })); } catch { /* التخزين مغلق */ }
 }
 async function boot() {
-  document.querySelectorAll('dialog').forEach(d => d.remove());
+  document.querySelectorAll('dialog').forEach(d => { unseat(d); d.remove(); }); UNDO.length = 0;
   let s;
   try { s = await api('GET', 'state'); } catch (e) { $('#app').replaceChildren(h('main', {}, h('h1', {}, 'المنصة لا تعمل الآن'), h('p', {}, e.message), btn('إعادة المحاولة', () => location.reload(), { cls: 'main' })), rights()); return; }
   App.user = s.user; App.demo = s.demo; App.trial = s.trial; applyBrand(s.brand);
@@ -259,7 +259,7 @@ async function usersPage() {
     if (open) more.scrollIntoView({ block: 'nearest' });
   };
   const toggle = u => e => act(e, async () => { await put(u, { active: !u.active }); toast(u.active ? `أُوقف حساب ${u.name}` : `فُعّل حساب ${u.name}`); route(); });
-  const del = u => e => sure(e, [`حذف حساب ${u.name}؟`, 'لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.', 'حذف الحساب'], async () => { await api('DELETE', 'users/' + u.id); toast('حُذف الحساب', false, u.name); route(); });
+  const del = u => e => sure(e, [`حذف حساب ${u.name}؟`, 'لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.', 'حذف الحساب'], async () => { const r = await api('DELETE', 'users/' + u.id); toast('حُذف الحساب', false, u.name, undoDelete(r, `حساب ${u.name}`)); route(); });
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, FIXED.users), h('p', {}, 'أنشئ حسابًا لكل شخص، واختر دوره، وزد في صلاحياته أو أنقص منها متى شئت.')), btn('إنشاء حساب', () => edit(null), { icon: 'plus', cls: 'main' })),
     App.demo && h('p', { class: 'soft gap' }, 'الحسابات محفوظة في هذا المتصفح فقط، فلا يدخل بها أحد من جهاز آخر.'),
     h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, h('b', {}, u.name)), h('td', { 'data-l': 'اسم المستخدم' }, h('bdi', {}, u.username)), h('td', { 'data-l': 'الصلاحية' }, roles[u.role], u.custom && [' ', chip('warn', 'مخصصة')]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')),
@@ -284,6 +284,7 @@ function helpPage() {
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'طريقة الاستخدام'), h('p', {}, `ما تحتاجه بصلاحية ${App.schema.roles[role]}.`))), h('div', { class: 'narrow' },
     has('shifts') && S('أثناء اليوم', `افتح «${pages.day.label}»، وهو أول صفحة بعد الدخول. اضغط «تسجيل» أمام النوبة ليُحفظ الوقت الحالي، أو اكتب وقتها أولًا إن فات. وعند انتهائها اضغط «تسجيل الانتهاء»، فيظهر في التقرير متوسط وقت التنفيذ.`, 'لوحة الوقت: اضغط الساعة ثم الدقيقة، أو اكتب الأرقام مباشرة مثل 0730.', 'بعد انتهاء النوبة اضغط «إكمال التقييم» لتسجيل الحضور والانضباط والتأقلم.'),
     Object.values(sections).some(s => s.can_write) && S('تسجيل الأقسام', `الأقسام التي تسجل فيها: ${Object.values(sections).filter(s => s.can_write).map(s => s.label).join('، ')}.`, 'مع كل سجل يمكنك إرفاق PDF أو صورة أو Word أو Excel أو PowerPoint.', (has('meals') || has('sports')) && 'زر «نفس أمس» ينقل الأصناف أو محتوى الحصة فقط. السلامة والكفاية والأداء تُسجل كل يوم لأنها تخص اليوم نفسه.'),
+    S('التراجع عن الحذف', 'اضغط Ctrl+Z ليرجع آخر ما حذفته، واضغطها مرة أخرى لما قبله. ومن الجوال اضغط «تراجع» في الإشعار الذي يظهر بعد الحذف. وأثناء الكتابة في خانة تتراجع Ctrl+Z عن الكتابة كالمعتاد.', 'يعمل حتى تغلق الموقع أو تحدّث الصفحة أو تسجّل الخروج. وما حُذف قبل حفظ الصفحة يرجع ما دامت مفتوحة.'),
     can.search && S('البحث', 'اضغط خانة البحث في الأعلى أو Ctrl+K، واكتب رقم طالب أو عنوان محاضرة أو إصابة.'),
     can.schedule && S(pages.schedule.label, 'أضف نوبة أو احذفها أو غيّر اسمها ووقتها المقرر، ثم اضغط «حفظ الجدول». تترتب النوبات حسب وقتها تلقائيًا. التعديل لا يغير السجلات السابقة.'),
     can.week && S('التقارير', 'التقرير الأسبوعي يُبنى تلقائيًا من سجلات الأيام. الأزرار الصغيرة فوق كل رسم تغيّر شكله أو تعرض أرقامه كجدول.', 'اضغط دائرة أي جانب، أو المؤشر العام، لترى على ماذا بُني المستوى وأي السجلات خفّضته.', `تقرير النوبات اليومي يجمع نوبات اليوم كلها${has('shifts') ? ': اضغط «تعديل التقرير» لكتابة مكونات كل نوبة ووقتها وهل نُفذت' : ''}.`, 'المؤشر من 100. النوبات: الالتزام بالوقت والانضباط والتأقلم. الإعاشة: السلامة والكفاية والفائدة. الراحة: الدقائق المنفذة من المقررة. المحاضرات: تقييم الأثر. الرياضة: الأداء والتأقلم ومناسبة الجدول. المشاة: الأداء والتوافق.', '85 فأكثر ممتاز، 70 فأكثر جيد، 50 فأكثر يحتاج متابعة، وأقل من ذلك ضعيف.'),

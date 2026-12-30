@@ -97,12 +97,15 @@ async function cleanRecord(x: Ctx, section: string, body: Data, id: number | nul
     if (data.done !== 'لم تُنفذ' && !data.actual) throw new Bad(`اكتب وقت بداية نوبة «${data.type}»، أو اختر أنها لم تُنفذ`);
     if (data.ended && schema.lasted(data) > 720) throw new Bad('وقت الانتهاء قبل وقت البداية. صحح أحد الوقتين');
   }
-  if (section === 'meals' || section === 'shifts') {
-    const same = section === 'meals' ? 'meal' : 'type';
-    if (data[same] !== 'وجبة خفيفة' && (await load(x, d, d, [section])).some(r => r.data[same] === data[same] && r.id !== id))
-      throw new Bad(`«${data[same]}» مسجلة لهذا اليوم. افتح السجل الموجود وعدّله`, 409);
-  }
+  await noTwin(x, section, d, data, id);
   return [d, data];
+}
+/** النوبة والوجبة مرة واحدة في اليوم */
+async function noTwin(x: Ctx, section: string, d: string, data: Data, id: number | null) {
+  if (section !== 'meals' && section !== 'shifts') return;
+  const same = section === 'meals' ? 'meal' : 'type';
+  if (data[same] !== 'وجبة خفيفة' && (await load(x, d, d, [section])).some(r => r.data[same] === data[same] && r.id !== id))
+    throw new Bad(`«${data[same]}» مسجلة لهذا اليوم. افتح السجل الموجود وعدّله`, 409);
 }
 
 /* ---------- المسارات ---------- */
@@ -183,7 +186,7 @@ route('DELETE', 'records/(\\d+)', async (x, rid) => {
   await unlocked(x, old.section, old.date);
   await x.c`update ayn.records set deleted = true where id = ${old.id}`;
   await x.audit(x.u.name, 'حذف', { id: old.id, section: old.section, data: old.data });
-  return {};
+  return { undo: await toTrash(x, 'record', { id: old.id }) };
 });
 
 /* ---------- قوة الدفعة ----------
@@ -358,15 +361,16 @@ route('POST', 'students/delete', async x => {
   if (kept.length) await x.c`update ayn.students set active = false where id = any(${kept.map(s => s.id)})`;
   await rosterChanged(x);
   await x.audit(x.u.name, 'حذف طلاب', { deleted: gone.map(s => `${s.number} ${s.name}`.trim()), kept: kept.map(s => `${s.number} ${s.name}`.trim()) });
-  return { deleted: gone.length, kept: kept.length };
+  return { deleted: gone.length, kept: kept.length, ...(list.length ? { undo: await toTrash(x, 'students', { gone, kept: kept.filter(s => s.active).map(s => s.id) }) } : {}) };
 });
 route('PUT', 'students/fields', async x => {
   x.need('roster');
-  const old = extraFields(x), fields = cleanFields(x.body.fields, old), gone = old.filter(o => !fields.some(f => f.key === o.key));
+  const old = extraFields(x), fields = cleanFields(x.body.fields, old), gone = old.map((f, at) => ({ ...f, at })).filter(o => !fields.some(f => f.key === o.key));
+  const undo = gone.length ? await toTrash(x, 'fields', { gone, values: (await allStudents(x)).map(s => [s.id, Object.fromEntries(gone.filter(f => f.key in s.extra).map(f => [f.key, s.extra[f.key]]))]).filter(([, v]) => Object.keys(v).length) }) : undefined;
   for (const f of gone) await x.c`update ayn.students set extra = extra - ${f.key}::text where extra ? ${f.key}::text`;
   await x.set('student_fields', fields); await x.bump();
   await x.audit(x.u.name, 'تعديل أعمدة الطلاب', { before: old.map(f => f.label), after: fields.map(f => f.label) });
-  return { fields };
+  return { fields, undo };
 });
 
 /** خطة واحدة لكل طالب، مرتبطة بآخر استراحة له. المكتملة تبقى ظاهرة 14 يومًا */
@@ -446,10 +450,12 @@ async function brand(x: Ctx): Promise<Data> {
   }
   return out;
 }
-async function dropLogo(x: Ctx, ...which: string[]) {
-  const old = which.map(k => x.get(k)?.file).filter(Boolean);
+/** يرجع الإعداد إلى الأصل، وما كان مكتوبًا يبقى للتراجع مع ملفاته */
+async function dropSettings(x: Ctx, ...which: string[]) {
+  const was = Object.fromEntries(which.filter(k => x.get(k, null) !== null).map(k => [k, x.get(k)]));
+  if (!Object.keys(was).length) return undefined;
   await x.unset(...which);
-  if (old.length) x.after = () => x.store.del(old);
+  return toTrash(x, 'settings', was, Object.keys(LOGOS).map(k => was[k]?.file).filter(Boolean));
 }
 route('GET', 'settings', async x => {
   x.need('admin');
@@ -473,17 +479,17 @@ route('PUT', 'weekly', async x => {
 });
 route('DELETE', '(logo|print-logo)', async (x, which) => {
   x.need('admin');
-  await dropLogo(x, which); await x.bump();
+  const undo = await dropSettings(x, which); await x.bump();
   await x.audit(x.u.name, LOGOS[which][1]);
-  return {};
+  return { undo };
 });
 /* يرجع الهوية والكلمات والقوائم والشعارين إلى الأصل. السجلات والحسابات والجدول لا تتأثر */
 route('DELETE', 'settings', async x => {
   x.need('admin');
   const before = Object.fromEntries(['brand', 'words', 'lists'].map(k => [k, x.get(k, null)]));
-  await x.unset(...Object.keys(before)); await dropLogo(x, ...Object.keys(LOGOS)); await x.bump();
+  const undo = await dropSettings(x, ...Object.keys(before), ...Object.keys(LOGOS)); await x.bump();
   await x.audit(x.u.name, 'إرجاع كل الإعدادات', { before });
-  return {};
+  return { undo };
 });
 
 route('POST', 'act-as', async x => {
@@ -562,9 +568,10 @@ route('DELETE', 'users/(\\d+)', async (x, uid) => {
   x.need('admin');
   const old = await userOf(x, uid);
   if (old.id === x.u.id) throw new Bad('لا يمكنك حذف حسابك بنفسك');
+  const [row] = await x.c`select * from ayn.users where id = ${old.id}`, records = (await x.c`select id from ayn.records where created_by = ${old.id}`).map((r: Data) => r.id);
   await x.c`delete from ayn.users where id = ${old.id}`;       // جلساته تُحذف معه، وسجلاته تبقى باسمه
   await x.audit(x.u.name, 'حذف مستخدم', { username: old.username, name: old.name, role: old.role });
-  return {};
+  return { undo: await toTrash(x, 'user', { row, records }) };
 });
 route('GET', 'audit', async x => {
   x.need('admin');
@@ -597,7 +604,7 @@ route('POST', 'logout', async x => {
 });
 
 route('DELETE', 'files/(\\d+)', async (x, fid) => {
-  const [f] = await x.c`select id, record_id, name, stored from ayn.files where id = ${+fid}`;
+  const [f] = await x.c`select id, record_id, name, stored, size from ayn.files where id = ${+fid}`;
   if (!f) throw new Bad('المرفق غير موجود', 404);
   const r = await getRecord(x, f.record_id);
   canDo(x.u, r.section, 'add', 'edit');
@@ -605,7 +612,80 @@ route('DELETE', 'files/(\\d+)', async (x, fid) => {
   mineOrAll(x.u, r);
   await x.c`delete from ayn.files where id = ${f.id}`;
   await x.audit(x.u.name, 'حذف مرفق', { record: r.id, name: f.name });
-  x.after = () => x.store.del([f.stored]);
+  return { undo: await toTrash(x, 'file', f, [f.stored]) };
+});
+
+/* ---------- التراجع عن الحذف ----------
+   كل حذف يترك ما حُذف في ayn.trash، ويرجع رقمه (undo). يسترجعه من حذفه خلال 7 أيام إن بقيت له صلاحية الحذف */
+async function toTrash(x: Ctx, kind: string, data: Data, stored: string[] = []): Promise<string> {
+  const op = x.req.query.get('op') || crypto.randomUUID();
+  await x.c`insert into ayn.trash (op, by, kind, data, stored) values (${op}, ${x.u.id}, ${kind}, ${x.c.json(data)}, ${stored})`;
+  return op;
+}
+/** ما مضت مدته يُحذف نهائيًا. يُستدعى مع كل كتابة */
+async function emptyTrash(x: Ctx) {
+  const old: string[] = (await x.c`delete from ayn.trash where at < now() - interval '7 days' returning stored`).flatMap((r: Data) => r.stored);
+  if (old.length) x.after = () => x.store.del(old);
+}
+const RESTORE: Record<string, (x: Ctx, data: Data) => Promise<any>> = {
+  async record(x, { id }) {
+    const [r] = await x.c`select id, section, date, data, created_by from ayn.records where id = ${id} and deleted`;
+    if (!r) throw new Bad('السجل غير موجود', 404);
+    canDo(x.u, r.section, 'del'); mineOrAll(x.u, r);
+    await unlocked(x, r.section, r.date); await noTwin(x, r.section, r.date, r.data, r.id);
+    await x.c`update ayn.records set deleted = false where id = ${id}`;
+    return { id, section: r.section, data: r.data };
+  },
+  async file(x, f) {
+    const r = await getRecord(x, f.record_id);
+    canDo(x.u, r.section, 'add', 'edit'); mineOrAll(x.u, r);
+    await unlocked(x, r.section, r.date);
+    if ((await x.c`select count(*)::int n from ayn.files where record_id = ${r.id}`)[0].n >= 10) throw new Bad('الحد الأعلى 10 مرفقات لكل سجل', 409);
+    await x.c`insert into ayn.files (id, record_id, name, stored, size) values (${f.id}, ${r.id}, ${f.name}, ${f.stored}, ${f.size})`;
+    return { record: r.id, name: f.name };
+  },
+  async students(x, { gone, kept }) {
+    x.need('roster');
+    const all = await allStudents(x), keys = extraFields(x).map(f => f.key), back = gone.map((s: Data) => ({ ...s, extra: Object.fromEntries(Object.entries(s.extra).filter(([k]) => keys.includes(k))) }));
+    uniqueNumbers([...all, ...back]);
+    if (back.length) await x.c`insert into ayn.students (id, number, name, company, platoon, active, extra) select id, number, name, company, platoon, active, extra from jsonb_to_recordset(${x.c.json(back)}) as t(id int, number text, name text, company text, platoon text, active boolean, extra jsonb)`;
+    if (kept.length) await x.c`update ayn.students set active = true where id = any(${kept})`;
+    await rosterChanged(x);
+    return { students: [...back, ...all.filter(s => kept.includes(s.id))].map(s => `${s.number} ${s.name}`.trim()) };
+  },
+  async fields(x, { gone, values }) {
+    x.need('roster');
+    const now_ = extraFields(x), list = [...now_], key: Record<string, string> = {};
+    let n = Math.max(0, ...[...now_, ...gone].map((f: Data) => +f.key.slice(1)));
+    /* قد يأخذ عمود جديد مفتاح المحذوف، فيُعطى المحذوف مفتاحًا آخر */
+    for (const f of gone) { key[f.key] = now_.some(o => o.key === f.key) ? `x${++n}` : f.key; list.splice(f.at, 0, { key: key[f.key], label: f.label }); }
+    await x.set('student_fields', cleanFields(list, list));
+    const rows = values.map(([id, v]: [number, Data]) => ({ id, extra: Object.fromEntries(Object.entries(v).map(([k, t]) => [key[k], t])) }));
+    if (rows.length) await x.c`update ayn.students s set extra = s.extra || t.extra from jsonb_to_recordset(${x.c.json(rows)}) as t(id int, extra jsonb) where s.id = t.id`;
+    await x.bump();
+    return { columns: gone.map((f: Data) => f.label) };
+  },
+  async user(x, { row, records }) {
+    x.need('admin');
+    await usernameFree(x, row.username);
+    await x.c`insert into ayn.users (id, username, name, role, pw, active, must_change, last_login, perms) values (${row.id}, ${row.username}, ${row.name}, ${row.role}, ${row.pw}, ${row.active}, ${row.must_change}, ${row.last_login}, ${asJson(x, row.perms)})`;
+    if (records.length) await x.c`update ayn.records set created_by = ${row.id} where id = any(${records}) and created_by is null`;
+    return { username: row.username, name: row.name, role: row.role };
+  },
+  async settings(x, was) {
+    x.need('admin');
+    if (Object.keys(was).some(k => x.get(k, null) !== null)) throw new Bad('تغيرت الإعدادات بعد الحذف، فلم تُستبدل', 409);
+    for (const [k, v] of Object.entries(was)) await x.set(k, v);
+    await x.bump();
+    return { settings: Object.keys(was) };
+  },
+};
+route('POST', 'undo/([0-9a-f]{8}-[0-9a-f-]{27})', async (x, op) => {
+  const [t] = await x.c`select kind, data from ayn.trash where op = ${op} and by = ${x.u.id}`;
+  if (!t) throw new Bad('انتهت مدة التراجع عن هذا الحذف، أو استُرجع من قبل', 404);
+  const what = await RESTORE[t.kind](x, t.data);
+  await x.c`delete from ayn.trash where op = ${op}`;
+  await x.audit(x.u.name, 'تراجع عن الحذف', what);
   return {};
 });
 
@@ -793,7 +873,7 @@ export function server(sql: any, store: Store) {
       if (args.some(a => /^\d{10,}$/.test(a))) break;
       if (path === '/api/password') await attempt([`pw:${await sha(req.session)}`, 6]);
       let after: (() => Promise<void>) | null = null, me!: User;
-      const out = await tx(write, req, async x => { await signed(x); x.body = body; me = x.u; return once(x, async () => { const r = await fn(x, ...args); after = x.after; return r; }); });
+      const out = await tx(write, req, async x => { await signed(x); x.body = body; me = x.u; if (write) { await emptyTrash(x); after = x.after; } return once(x, async () => { const r = await fn(x, ...args); after = x.after; return r; }); });
       if (after) await (after as () => Promise<void>)().catch(e => console.error('after', e));       // الحفظ تم، وملف زائد في المخزن لا يضر
       await touch(me);
       return ok(out);

@@ -136,6 +136,7 @@ function Offline(raw, token) {
         out.set(o.rid, { id: o.rid, section: o.section, date: o.date, data: o.section === 'suggestions' ? { status: 'جديد', ...o.data } : o.data, author: o.anonymous ? 'بدون اسم' : o.name, created_at: o.at, updated_at: o.at, version: 0, files: [], mine: true, waiting: true,
           ...(o.section === 'breaks' ? { student: { name: s?.name || '', number: s?.number || '', company: s?.company || '', platoon: s?.platoon || '' } } : {}) });
       } else if (o.kind === 'del') out.delete(o.rid);
+      else if (o.kind === 'back') { if (o.rec && !out.has(o.rid)) out.set(o.rid, { ...o.rec, id: /^\d+$/.test(o.rid) ? +o.rid : o.rid, waiting: true }); }
       else if (cur && o.kind === 'edit') out.set(o.rid, { ...cur, date: o.date, data: o.section === 'suggestions' ? { ...cur.data, ...o.data } : o.data, waiting: true });
       else if (cur && o.kind === 'file') out.set(o.rid, { ...cur, waiting: true, files: [...cur.files, { id: 'q:' + o.op, name: o.filename, size: o.file.size }] });
     }
@@ -144,12 +145,12 @@ function Offline(raw, token) {
   const presentSchema = async () => { const x = await quiet(body('schema')); return x && present('schema', null, x); };
   async function present(path, q, out) {
     const list = mine(ops); if (!list.length || !out) return out;
-    for (const o of list) if (o.kind === 'req' && !o.error) out = RULES[o.rule].show?.(path, out, o) || out;
+    for (const o of list) if (o.kind === 'req' && !o.error) out = RULES[o.rule].show?.(path, out, o) || out; else if (o.students && !o.error) out = onStudents(path, out, l => broughtBack(l, o.students)) || out;
     if (path !== 'day' && !path.startsWith('records/')) return out;
     const schema = await presentSchema();
     if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(out, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
     const records = overlay(out.records, r => r.date === out.date && (!schema || !!schema.sections[r.section]), schema);
-    if (list.some(o => ['student', 'enrol', 'drop'].includes(o.rule) && !o.error)) out = manned(out, schema);
+    if (list.some(o => (o.students || ['student', 'enrol', 'drop'].includes(o.rule)) && !o.error)) out = manned(out, schema);
     /* استراحة سُجلت أو عُدلت هنا ولم تُرفع: تدخل في طلاب الاستراحات والمستشفى */
     const bad = stuck(), touched = new Set(list.filter(o => o.section === 'breaks' && o.kind !== 'file' && !bad.has(o.rid)).map(o => o.rid));
     if (touched.size && out.on_break) {
@@ -174,6 +175,8 @@ function Offline(raw, token) {
   });
   /* ما يظهر فيه جدول الطلاب */
   const onStudents = (path, out, fn) => path === 'people' ? fn(out) : path === 'schema' && out.students ? { ...out, students: fn(out.students) } : path.startsWith('people/') && out.student ? { ...out, student: fn([out.student])[0] || out.student } : null;
+  /* طلاب استُرجعوا بعد حذفهم: من حُذف يعود، ومن أُخرج من القوة يرجع إليها */
+  const broughtBack = (list, back) => { const by = new Map(back.map(s => [String(s.id), s])), here = new Set(list.map(s => String(s.id))); return [...list.map(s => by.has(String(s.id)) ? { ...s, active: by.get(String(s.id)).active } : s), ...back.filter(s => !here.has(String(s.id)))].sort((a, b) => a.number < b.number ? -1 : a.number > b.number ? 1 : 0); };
   /* خانة واحدة أو أكثر في رد واحد: read الرد، cur قيمها فيه، body ما يُرسل */
   const fieldRule = (read, cur, make, show, names) => ({ read: () => read,
     begin: (o, b, seen) => Object.assign(o, diff(cur(seen), make.want(b, seen))),
@@ -271,14 +274,14 @@ function Offline(raw, token) {
         o = renamed(o, ids);
         const chain = (await done(s.getAll())).filter(x => x.rid === o.rid);
         /* سجل لم يصل الخادم منه شيء: حذفه يلغيه من الطابور */
-        if (o.kind === 'del' && o.rid.startsWith('q:') && !chain.some(x => x.tried)) return chain.forEach(x => s.delete(x.n));
+        if (o.kind === 'del' && o.rid.startsWith('q:') && !chain.some(x => x.tried)) { gone.set(o.op, { chain }); return chain.forEach(x => s.delete(x.n)); }
         s.add(o);
       });
     } catch (e) { console.error(e); throw say('لا يوجد اتصال، وتعذر الحفظ في هذا الجهاز. لا تغلق الصفحة قبل عودة الاتصال'); }
     note = 'يُرفع تلقائيًا حين يعود الاتصال';
     await changed();
     if (!down) setTimeout(sync, 1000);
-    return reply(back || { id: o.rid, version: o.version ?? 0 });
+    return reply({ ...(back || { id: o.rid, version: o.version ?? 0 }), ...(o.kind === 'del' || o.rule === 'drop' ? { undo: o.op } : {}) });
   }
   /* أهم ما يرفضه الخادم يُفحص هنا أيضًا، حتى لا يعرف المستخدم به بعد ساعات */
   async function objection(o) {
@@ -314,9 +317,32 @@ function Offline(raw, token) {
   const ready = quiet(reload());
   const headersOf = o => o.kind === 'file' ? { 'X-Filename': encodeURIComponent(o.filename) } : { 'Content-Type': 'application/json' };
   function requestOf(o) {
-    const path = { add: 'records/' + o.section, edit: 'records/' + o.rid, del: 'records/' + o.rid, file: 'files/' + o.rid }[o.kind];
-    const body = o.kind === 'file' ? o.file : JSON.stringify(o.kind === 'del' ? {} : { date: o.date, data: o.data, version: o.version, anonymous: o.anonymous });
-    return [`/api/${path}?op=${o.op}`, { method: { add: 'POST', edit: 'PUT', del: 'DELETE', file: 'POST' }[o.kind], headers: headersOf(o), body }];
+    const path = { add: 'records/' + o.section, edit: 'records/' + o.rid, del: 'records/' + o.rid, file: 'files/' + o.rid, back: 'undo/' + o.of }[o.kind];
+    const body = o.kind === 'file' ? o.file : JSON.stringify(o.kind === 'del' || o.kind === 'back' ? {} : { date: o.date, data: o.data, version: o.version, anonymous: o.anonymous });
+    return [`/api/${path}?op=${o.op}`, { method: { add: 'POST', edit: 'PUT', del: 'DELETE', file: 'POST', back: 'POST' }[o.kind], headers: headersOf(o), body }];
+  }
+
+  /* ---------- التراجع عن الحذف ----------
+     gone: ما حُذف منذ فُتحت الصفحة، ومفتاحه رقم عملية الحذف. حذف لم يصل الخادم يُشطب من الطابور، وما وصله يُسترجع منه */
+  const gone = new Map();
+  async function restore(of, path, o) {
+    const was = gone.get(of) || {};
+    const here = await tx(['queue'], 'readwrite', async s => {
+      if (was.chain) { was.chain.forEach(x => s.put(x)); return true; }
+      const x = (await done(s.getAll())).find(x => x.op === of && (!x.tried || x.error)); if (x) s.delete(x.n);
+      return !!x;
+    });
+    if (here) { gone.delete(of); await changed(); setTimeout(sync, 0); return reply({}); }
+    /* حساب أو شعار أو عمود أو مرفق: استرجاعه يحتاج إلى اتصال */
+    if (!was.rec && !was.students) { const r = await net(path, o); wrote(); return r; }
+    const op = { op: crypto.randomUUID(), owner: me?.id, name: me?.name, at: `${today()}T${nowTime()}:00`, tried: false, kind: 'back', of };
+    if (was.rec) Object.assign(op, { rid: (await current(was.rid)).rid, rec: was.rec, section: was.rec.section, date: was.rec.date, data: was.rec.data });
+    else Object.assign(op, { rid: 'req:' + op.op, students: await Promise.all(was.students.map(async s => ({ ...s, id: await studentId(s.id) }))) });
+    if (!down && !waits(op).length && !mine(ops).some(x => x.op === of || x.rid === op.rid)) {
+      op.tried = true;
+      try { const r = await net(...requestOf(op), { ms: 20000 }); wrote(); return r; } catch (e) { console.warn('offline', e); }
+    } else if (was.rec) { const no = await quiet(objection(op)); if (no) return reply({ error: no }, 409); }
+    return enqueue(op);
   }
 
   async function call(path, o = {}) {
@@ -354,6 +380,7 @@ function Offline(raw, token) {
       return reply(shown[p] = await present(p, q, saved));
     }
 
+    if (p.startsWith('undo/')) return restore(p.slice(5), path, o);
     const kind = ruleFor(method, p);
     if (kind) return change(kind, p, JSON.parse(o.body || '{}'));
     const m = /^(records|files)\/([\w:-]+)$/.exec(p);
@@ -372,6 +399,7 @@ function Offline(raw, token) {
     if (op.kind !== 'add') {
       const c = await current(op.rid, op.version); op.rid = c.rid; if (op.kind === 'edit') op.version = c.version;
       op.rec = await find(op.rid); op.section = op.rec?.section;
+      if (op.kind === 'del' && op.rec) gone.set(op.op, { rid: op.rid, rec: op.rec });
     }
     if (op.section === 'breaks' && String(op.data?.student_id).startsWith('q:')) op.data.student_id = await studentId(op.data.student_id);
     const behind = waits(op).length > 0 || mine(ops).some(x => x.rid === op.rid);          // قبله في الطابور شيء لنفس السجل
@@ -441,6 +469,7 @@ function Offline(raw, token) {
     if (!seen) throw say('لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
     R.begin(op, b, seen, m);
     if (R.empty?.(op)) return reply({});
+    if (rule === 'drop') gone.set(op.op, { students: seen.filter(s => op.ids.some(id => String(id) === String(s.id))) });
     /* اعتماد لم يصل الخادم: إلغاؤه يشطبه من الطابور */
     const undo = rule === 'unapprove' && mine(ops).find(o => o.rule === 'approve' && o.date === op.date && !o.tried);
     if (undo) { await tx(['queue'], 'readwrite', s => { s.delete(undo.n); }); await changed(); return reply({}); }
@@ -463,9 +492,9 @@ function Offline(raw, token) {
     for (const k of await done(s.getAllKeys())) { const x = await done(s.get(k)), out = RULES[o.rule].show(k.startsWith('day/') ? 'day' : k, x.body, o); if (out) s.put({ ...x, body: out }, k); }
   });
   async function dropFile(id) {
-    const ok = await tx(['queue'], 'readwrite', async s => { const x = (await done(s.getAll())).find(x => x.op === id && !x.tried); if (x) s.delete(x.n); return !!x; });
+    const ok = await tx(['queue'], 'readwrite', async s => { const x = (await done(s.getAll())).find(x => x.op === id && !x.tried); if (x) { s.delete(x.n); gone.set(x.op, { chain: [x] }); } return !!x; });
     await changed();
-    return ok ? reply({}) : reply({ error: 'بدأ رفع هذا المرفق. احذفه بعد اكتمال الرفع' }, 409);
+    return ok ? reply({ undo: id }) : reply({ error: 'بدأ رفع هذا المرفق. احذفه بعد اكتمال الرفع' }, 409);
   }
   const blobOf = id => ops.find(o => 'q:' + o.op === id)?.file;
 
@@ -565,11 +594,12 @@ function Offline(raw, token) {
     bar.hidden = !down && !all.length; bar.classList.toggle('bad', stop > 0);
     bar.replaceChildren(...(bar.hidden ? [] : [h('span', {}, [down && 'لا يوجد اتصال. سجّل كالمعتاد، ويُرفع ما تسجله حين يعود الاتصال والموقع مفتوح.', wait > 0 && `بانتظار الرفع: ${count(wait, W2)}.`, stop > 0 && `لم يُرفع ويحتاج إلى مراجعتك: ${count(stop, W2)}.`].filter(Boolean).join(' ')), all.length ? btn(stop ? 'مراجعة' : 'عرض', list, { cls: 'small' }) : '']));
   }
-  const nameOf = o => { if (o.kind === 'req') return `${RULES[o.rule].label}${o.who ? `: ${o.who}` : ''}${o.date ? `، ${shortDate(o.date)}` : ''}`; const s = App.schema?.sections[o.section], d = o.data || o.rec?.data || {}; return `${{ add: 'إضافة', edit: 'تعديل', del: 'حذف', file: 'مرفق' }[o.kind]} ${s ? s.one : 'سجل'}: ${o.filename || d.type || d.title || d.meal || d.activity || d.kind || d.injury || ''}${o.date || o.rec ? `، ${shortDate(o.date || o.rec.date)}` : ''}`; };
+  const nameOf = o => { if (o.students) return `استرجاع طلاب: ${whoAre(o.students)}`; if (o.kind === 'req') return `${RULES[o.rule].label}${o.who ? `: ${o.who}` : ''}${o.date ? `، ${shortDate(o.date)}` : ''}`; const s = App.schema?.sections[o.section], d = o.data || o.rec?.data || {}; return `${{ add: 'إضافة', edit: 'تعديل', del: 'حذف', file: 'مرفق', back: 'استرجاع' }[o.kind]} ${s ? s.one : 'سجل'}: ${o.filename || d.type || d.title || d.meal || d.activity || d.kind || d.injury || ''}${o.date || o.rec ? `، ${shortDate(o.date || o.rec.date)}` : ''}`; };
   function list() {
     const bad = stuck(), row = o => h('li', {}, h('div', {}, h('b', {}, nameOf(o)), h('span', { class: o.error ? 'err' : 'soft' }, o.error || (bad.has(o.rid) || waits(o).some(x => bad.has(x.rid)) ? 'ينتظر مراجعة ما قبله' : down ? 'بانتظار الاتصال' : 'بانتظار الرفع'))), o.error && btn('مراجعة', () => { d.close(); act(null, () => review(o)); }, { cls: 'small main' }));
     const d = dialog('ما لم يُرفع بعد', h('div', { class: 'body whys' }, h('p', {}, 'هذه التسجيلات محفوظة في هذا الجهاز ولم تصل إلى الخادم. لا تمسح بيانات المتصفح قبل رفعها.'), h('ul', {}, mine(ops).map(row)), !down && btn('رفع الآن', () => { d.close(); sync(); }, { icon: 'upload' })), { wide: true });
   }
+  const dropped = cut => toast('حُذف ما كتبته', false, nameOf(cut[0]), undoable(nameOf(cut[0]), async () => { await tx(['queue'], 'readwrite', s => { cut.forEach(x => s.put(x)); }); await changed(); renewed(true); }));
   /* ما في الخادم الآن مقابل ما كتبه المستخدم */
   async function review(o) {
     if (down) throw say('المراجعة تحتاج إلى اتصال');
@@ -583,7 +613,7 @@ function Offline(raw, token) {
     /* يحوّل الإضافة المرفوضة إلى تعديل على السجل الموجود، مع ما بعدها من مرفقات وتعديلات */
     const onto = () => finish(async s => { for (const x of await done(s.getAll())) if (x.rid === o.rid) s.put({ ...x, rid: String(now.id), rec: now, ...(x.n === o.n ? { kind: 'edit', version: now.version, error: null, status: null, op: crypto.randomUUID() } : {}) }); });
     const fresh = () => finish(async s => { const op = crypto.randomUUID(); for (const x of await done(s.getAll())) if (x.rid === o.rid) s.put({ ...x, rid: 'q:' + op, ...(x.n === o.n ? { kind: 'add', version: undefined, error: null, status: null, op } : {}) }); });
-    const drop = async () => { if (await confirmBox('حذف ما سجلته هنا؟', 'لم يصل إلى الخادم، ولن يمكن استرجاعه.', 'حذف')) finish(async s => { for (const x of await done(s.getAll())) if (o.kind === 'file' ? x.n === o.n : x.rid === o.rid) s.delete(x.n); }); };
+    const drop = async () => { if (!await confirmBox('حذف ما سجلته هنا؟', 'لم يصل إلى الخادم، ويبقى فيه الموجود كما هو.', 'حذف')) return; const cut = []; await finish(async s => { for (const x of await done(s.getAll())) if (o.kind === 'file' ? x.n === o.n : x.rid === o.rid) { cut.push(x); s.delete(x.n); } }); dropped(cut); };
     const gone = o.kind === 'edit' && !now;
     const d = dialog('تسجيل لم يُرفع', h('div', { class: 'body' }, h('p', {}, h('b', {}, nameOf(o))), h('p', { class: 'err' }, gone ? 'حُذف هذا السجل من الخادم بعد أن فتحته.' : o.kind === 'edit' && o.status === 409 && now.version !== o.version ? 'عدّل شخص آخر هذا السجل قبل أن يُرفع تعديلك. اختر ما يبقى.' : o.error),
       fields.length > 0 && h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الخانة', 'ما كتبته', now && 'الموجود في الخادم'].filter(Boolean).map(x => h('th', {}, x)))), h('tbody', {}, fields.map(f => h('tr', {}, cell('الخانة', f.label), cell('ما كتبته', cellOf(f, mineRec)), now && cell('الموجود في الخادم', cellOf(f, now)))))),
@@ -599,7 +629,7 @@ function Offline(raw, token) {
     const d = dialog('تعديل لم يُرفع', h('div', { class: 'body' }, h('p', {}, h('b', {}, nameOf(o))), h('p', { class: 'err' }, R.clash?.(o, now) === 'clash' ? R.why?.(o, now) || 'غيّر شخص آخر هذه البيانات قبل أن يُرفع تعديلك. اختر ما يبقى.' : o.error),
       rows.length > 0 && h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الخانة', 'ما كتبته', 'الموجود في الخادم'].map(x => h('th', {}, x)))), h('tbody', {}, rows.map(([l, a, b]) => h('tr', {}, cell('الخانة', l), cell('ما كتبته', textOf(a)), cell('الموجود في الخادم', textOf(b)))))),
       h('footer', {}, kept !== null && btn(kept ? 'اعتماد ما كتبته' : 'إعادة المحاولة', () => finish(s => { s.put({ ...o, ...kept, error: null, status: null, op: crypto.randomUUID() }); }), { cls: 'main' }),
-        btn('الإبقاء على الموجود وحذف ما كتبته', async () => { if (await confirmBox('حذف ما كتبته هنا؟', 'لم يصل إلى الخادم، ولن يمكن استرجاعه.', 'حذف')) finish(s => { s.delete(o.n); }); }, { cls: 'danger' }))), { wide: true });
+        btn('الإبقاء على الموجود وحذف ما كتبته', async () => { if (!await confirmBox('حذف ما كتبته هنا؟', 'لم يصل إلى الخادم، ويبقى فيه الموجود كما هو.', 'حذف')) return; await finish(s => { s.delete(o.n); }); dropped([o]); }, { cls: 'danger' }))), { wide: true });
   }
 
   addEventListener('online', () => { sync(); });
