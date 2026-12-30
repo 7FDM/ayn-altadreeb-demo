@@ -9,6 +9,11 @@ const RISK_NOTE = 'المؤشر تقدير أولي من تكرار الاستر
 /* سرية الطالب مهما كُتب اسمها، وما لا يُعرف: other. مثلها companyKey في الخادم */
 const COMPANIES = ['abubakr', 'omar', 'othman'].map((k, i) => [k, COMPANY_NAMES[i]]);
 const COMPANY_WORDS = { 'ابوبكر': 'abubakr', 'ابيبكر': 'abubakr', 'ابوبكرالصديق': 'abubakr', 'عمر': 'omar', 'عمربنالخطاب': 'omar', 'عثمان': 'othman', 'عثمانبنعفان': 'othman' };
+/* نقاط المؤشر كما يحسبها الخادم في stats.ts */
+const riskBasis = () => dialog('كيف يُحسب مؤشر خطر الإصابة؟', h('div', { class: 'body whys' }, h('p', {}, 'لكل طالب نقاط من 100، تُجمع تلقائيًا من السجلات. كلما زادت احتاج الطالب إلى انتباه أكثر.'),
+  h('ul', {}, [['استراحة واحدة في آخر 60 يومًا', 20], ['استراحتان', 40], ['ثلاث استراحات أو أكثر', 55], ['تكررت الإصابة نفسها', 15], ['لم يكمل خطة العودة للتدريب', 10], ['حِمل تدريبي عالٍ في آخر 3 أيام', 15], ['راحة ناقصة في آخر 3 أيام', 15]].map(([t, n]) => h('li', {}, t, h('b', {}, `+${n}`)))),
+  h('h3', {}, 'المستوى'), h('ul', {}, [['low', 'أقل من 30'], ['medium', 'من 30 إلى 59'], ['high', '60 فأكثر']].map(([k, t]) => h('li', {}, t, chip(RISK[k][0] + ' dotty', RISK[k][1])))),
+  h('p', { class: 'soft' }, 'الحِمل والراحة يُحسبان للدفعة كلها، فوحدهما لا يرفعان طالبًا عن «منخفض». وإن لم تُسجل استراحات ظهر الجميع «منخفض». الأوزان تقديرية ويراجعها المختص، والقرار الطبي للعيادة.')));
 function companyKey(name) {
   const words = String(name || '').replace(/[\u064b-\u0652\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}]+/u).filter(Boolean).map(w => w === 'ابن' ? 'بن' : w);
   if (/^(ال)?سريه$/.test(words[0] || '')) words.shift();
@@ -75,7 +80,7 @@ async function studentsPage() {
   if (st.only) { const label = COMPANIES.find(c => 'k:' + c[0] === st.company)?.[1]; return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, label ? `سرية ${label}` : 'دون سرية أو باسم مختلف'), h('p', {}, `على القوة: ${all.filter(s => s.active && 'k:' + companyKey(s.company) === st.company).length}`)), btn('كل الطلاب', () => { STATE.people = null; refresh(); }, { icon: 'people' })), box]; }
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, App.schema.pages.students.label), h('p', {}, `على القوة: ${all.filter(s => s.active).length}`)),
     can.roster && [btn('إضافة طالب', () => editStudent(null), { icon: 'plus' }), btn('استيراد من ملف', () => importDialog(all), { icon: 'upload', cls: 'main' })]),
-  all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE)], box];
+  all.length > 0 && [h('div', { class: 'tiles' }, tiles), h('p', { class: 'soft gap' }, RISK_NOTE, ' ', h('button', { type: 'button', class: 'link', onclick: riskBasis }, 'كيف يُحسب؟'))], box];
 }
 /* أعمدة إضافية يختارها المستخدم: إضافة وتسمية وحذف */
 function columnsDialog(fields) {
@@ -103,7 +108,7 @@ async function studentPage(id) {
   const events = [...p.breaks.map(b => ({ at: b.date, cls: 'bad', t: `استراحة: ${b.data.injury}`, d: `${count(b.data.days, W.day)}، السبب المرجح: ${b.data.cause}`, r: b })), ...p.log.map(l => ({ at: l.at, cls: l.action === 'approve' ? 'good' : 'warn', t: `${A[l.action]} «${stages[l.stage]}»`, d: `${l.who}${l.note ? '. ' + l.note : ''}` }))].sort((a, b) => b.at.localeCompare(a.at));
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, s.name), h('p', {}, [s.number ? `الرقم العسكري ${s.number}` : 'لم يُضف رقمه العسكري', unitOf(s), ...(App.schema.student_fields || []).map(f => s.extra?.[f.key] && `${f.label}: ${s.extra[f.key]}`)].filter(Boolean).join('، '))), btn('طباعة', () => print(), { icon: 'print', cls: 'noprint' }),
     App.schema.sections.breaks.can_add && btn('تسجيل استراحة', () => openRecord(App.schema.sections.breaks, null, { student_id: s.id }), { icon: 'plus' }), App.schema.can.roster && btn('تعديل البيانات', () => editStudent(s), { cls: 'main' })),
-  h('div', { class: 'two half' }, h('section', {}, h('h2', {}, 'مؤشر خطر الإصابة'), p.risk ? [h('div', { class: 'riskbox' }, ring(p.risk.score, 'المؤشر'), riskChip(p.risk)), p.risk.reasons.length ? h('ul', { class: 'why' }, p.risk.reasons.map(r => h('li', {}, r))) : h('p', {}, 'لا توجد عوامل خطر مسجلة.')] : h('p', {}, 'الطالب خارج القوة.'), h('p', { class: 'soft' }, RISK_NOTE)),
+  h('div', { class: 'two half' }, h('section', {}, h('h2', {}, 'مؤشر خطر الإصابة'), p.risk ? [h('div', { class: 'riskbox' }, ring(p.risk.score, 'المؤشر'), riskChip(p.risk)), p.risk.reasons.length ? h('ul', { class: 'why' }, p.risk.reasons.map(r => h('li', {}, r))) : h('p', {}, 'لا توجد عوامل خطر مسجلة.')] : h('p', {}, 'الطالب خارج القوة.'), h('p', { class: 'soft' }, RISK_NOTE, ' ', h('button', { type: 'button', class: 'link', onclick: riskBasis }, 'كيف يُحسب؟'))),
     h('section', {}, h('h2', {}, App.schema.pages.returns.label), p.plan ? planCard(p.plan, true) : h('p', { class: 'empty' }, 'لا توجد خطة عودة مفتوحة.'))),
   h('section', {}, h('h2', {}, 'سجل الطالب'), events.length ? h('ol', { class: 'tl' }, events.map(e => h('li', { class: e.cls }, h('span', { class: 'soft' }, shortDate(e.at.slice(0, 10))), h('div', {}, e.r ? h('button', { class: 'link', onclick: () => openRecord(App.schema.sections.breaks, e.r) }, e.t) : h('b', {}, e.t), h('p', {}, e.d))))) : h('p', { class: 'empty' }, 'لا توجد استراحات مسجلة لهذا الطالب.'))];
 }

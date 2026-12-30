@@ -44,7 +44,7 @@ function dayStrip(d) {
 const dayItems = d => [...d.schedule.map(([name, planned]) => ({ name, planned, r: d.records.find(r => r.section === 'shifts' && r.data.type === name) })), ...d.records.filter(r => r.section === 'shifts').filter(r => !d.schedule.some(s => s[0] === r.data.type)).map(r => ({ name: r.data.type, planned: r.data.planned || '', r }))].sort(byTime);
 /* قوة الدفعة تُحسب من جدول الطلاب، وكل سرية بلونها تفتح أسماءها لمن له صلاحية الطلاب */
 function forceBox(d, rest) {
-  const C = d.companies, n = d.strength, can = App.schema.can, top = h('div', { class: 'force' }, [['قوة الدفعة', n], ['في استراحة', rest], ['تدريب جزئي', d.partial], ['جاهز', Math.max(0, n - rest - d.partial)]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l))));
+  const C = d.companies, n = d.strength, can = App.schema.can, top = h('div', { class: 'force four' }, [['قوة الدفعة', n], ['طلاب الاستراحات', rest], ['تدريب جزئي', d.partial], ['جاهز', Math.max(0, n - rest - d.partial)]].map(([l, v]) => h('div', {}, h('b', {}, v), h('span', {}, l))));
   if (!n) return h('p', { class: 'empty' }, 'لم تُضف أسماء الطلاب بعد. ', can.roster && h('a', { href: '#/students' }, 'إضافة الطلاب'));
   if (!C) return top;
   const open = k => () => { STATE.people = { q: '', risk: '', company: 'k:' + k, state: 'on', page: 0, only: true }; location.hash = '#/students'; }, other = C.counts.other || 0;
@@ -95,7 +95,7 @@ async function dayPage() {
   h('div', { class: 'two' }, h('section', {}, h('div', { class: 'sec-h' }, h('h2', {}, 'نوبات اليوم'), can.schedule && h('a', { class: 'link noprint', href: '#/schedule' }, 'تحرير النوبات')), h('table', { class: 'nobat' }, h('tbody', {}, dayItems(d).map(x => row([x.name, x.planned])))),
       open && S?.can_add && [h('div', { class: 'sec-h more' }, h('h2', {}, 'إضافة نوبة')), h('p', { class: 'soft noprint' }, 'اكتب اسم النوبة ووقتها ثم «تسجيل»، وتأخذ مكانها حسب وقتها بين نوبات اليوم، ويظهر لك سطر فارغ للنوبة التالية.'),
         h('table', { class: 'nobat' }, h('tbody', {}, row(['نوبة إضافية', ''], true)))]),
-    h('section', {}, h('h2', {}, 'قوة الدفعة'), forceBox(d, rest), d.strength || d.on_break.length ? [d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد طلاب في استراحة.')]
+    h('section', {}, h('h2', {}, 'قوة الدفعة'), forceBox(d, rest), d.strength || d.on_break.length ? [h('h3', {}, 'طلاب الاستراحات'), d.on_break.length ? stackTable(['الطالب', 'الحالة', 'حتى'], d.on_break.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b.until))))) : h('p', { class: 'soft' }, 'لا يوجد أحد في استراحة اليوم.')]
       : null)),
   h('section', {}, h('h2', {}, 'ملخص الأقسام'), Object.values(sections).map(s => {
     const rs = d.records.filter(r => r.section === s.key), ix = d.indexes.filter(i => i.key === s.key || (s.key === 'sports' && i.key === 'march')).map(i => i.value).filter(v => v != null);
