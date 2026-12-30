@@ -100,7 +100,8 @@ async function editPaper(key, original) {
   try { await open(); } catch (e) { d.close(); throw e; }
 }
 
-const banner = (title, period) => h('div', { class: 'pr-h' }, printLogo(), h('div', {}, h('span', {}, App.brand.unit || App.brand.name), h('h1', {}, title), h('b', {}, period)));
+/* اسم التطبيق ثم الجهة. وكلاهما من إعدادات الموقع */
+const banner = (title, period) => h('div', { class: 'pr-h' }, printLogo(), h('div', {}, h('span', {}, App.brand.name), App.brand.unit && h('span', { class: 'unit' }, App.brand.unit), h('h1', {}, title), h('b', {}, period)));
 const signBox = () => h('div', { class: 'pr-s' }, signers().map(s => h('div', {}, h('b', {}, s.title), h('span', {}, [s.rank, s.name].filter(Boolean).join(' ')), h('i'))));
 const paper = (head, ...body) => h('div', { class: 'ponly pr' }, head, body, signBox());
 const cards = list => h('div', { class: 'pr-c' }, list.filter(Boolean).map(([v, label, small, hot]) => h('div', { class: hot ? 'hot' : '' }, h('b', {}, arabic(v)), h('span', {}, label), small && h('small', {}, arabic(small)))));
