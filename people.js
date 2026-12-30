@@ -29,7 +29,7 @@ async function studentsPage() {
   const shown = () => all.filter(s => (!st.q || latin(`${s.number} ${s.name} ${unitOf(s)} ${extra.map(f => s.extra?.[f.key] || '').join(' ')}`).includes(latin(st.q))) && (!st.risk || s.risk?.level === st.risk) && (!st.company || (st.company === NONE ? !s.company : st.company.startsWith('k:') ? companyKey(s.company) === st.company.slice(2) : s.company === st.company)) && (!st.state || (st.state === 'on') === !!s.active)).sort((a, b) => st.risk ? b.risk.score - a.risk.score : 0);
   /* الطالب كما يستلمه الخادم، مع ما تغيّر منه */
   const full = (s, ch = {}) => ({ id: s.id, number: latin(ch.number ?? s.number).trim(), name: (ch.name ?? s.name).trim(), company: (ch.company ?? s.company).trim(), platoon: (ch.platoon ?? s.platoon).trim(), active: ch.active ?? !!s.active, extra: Object.fromEntries(extra.map(f => [f.key, (ch['f:' + f.key] ?? s.extra?.[f.key] ?? '').trim()]).filter(([, v]) => v)) });
-  const done = async msg => { delete box.dataset.dirty; toast(msg); App.schema = await api('GET', 'schema'); refresh(); };
+  const done = async (msg, back) => { delete box.dataset.dirty; toast(msg, false, '', back); App.schema = await api('GET', 'schema'); refresh(); };
   const put = rows => api('PUT', 'students', { rows });
   /* عمود واحد يُكتب لكل المحددين، ويبقى ما كُتب فيه وهو يحدد غيرهم */
   const fillable = columns.filter(([k]) => !['number', 'name'].includes(k)), fillText = h('input', { placeholder: 'اكتب القيمة', 'aria-label': 'القيمة' }), fillQuick = h('div'), fillKey = h('select', { 'aria-label': 'العمود', onchange: () => { fillText.value = ''; fillFor(); } }, fillable.map(([k, l]) => h('option', { value: k }, l)));
@@ -38,7 +38,11 @@ async function studentsPage() {
     const k = fillKey.value, label = fillable.find(c => c[0] === k)[1], v = fillText.value.trim(), sel = all.filter(s => picked.has(s.id));
     if (!v && !await confirmBox(`مسح «${label}»؟`, `الخانة فارغة، فيُمسح ما كُتب في هذا العمود للمحددين: ${count(sel.length, STU)}.`, 'مسح')) return;
     if (editing) { for (const s of sel) edits.set(s.id, { ...edits.get(s.id), [k]: v }); draw(); return; }
-    await put(sel.map(s => full(s, { [k]: v }))); await done(v ? `كُتب «${v}» في عمود «${label}» لـ ${count(sel.length, STU)}` : `مُسح «${label}» من ${count(sel.length, STU)}`);
+    const was = new Map(sel.map(s => [s.id, value(s, k)]).filter(([, t]) => t));
+    await put(sel.map(s => full(s, { [k]: v })));
+    /* يرجع ما مُسح لمن بقيت خانته فارغة */
+    const back = !v && was.size ? undoable(`عمود ${label}`, async () => { const rows = (await api('GET', 'people')).filter(s => was.has(s.id) && !(k.startsWith('f:') ? s.extra?.[k.slice(2)] : s[k])).map(s => full(s, { [k]: was.get(s.id) })); if (rows.length) await put(rows); renewed(true); }) : null;
+    await done(v ? `كُتب «${v}» في عمود «${label}» لـ ${count(sel.length, STU)}` : `مُسح «${label}» من ${count(sel.length, STU)}`, back);
   }); } }, h('b', {}, 'كتابة للمحددين'), fillKey, fillText, btn('كتابة', null, { type: 'submit', cls: 'small main' }), fillQuick);
   const drawBar = () => {
     const list = shown(), every = list.length > 0 && list.every(s => picked.has(s.id)), sel = all.filter(s => picked.has(s.id)), k = sel.length;
@@ -46,7 +50,7 @@ async function studentsPage() {
     bar.classList.toggle('on', k > 0 || editing); box.toggleAttribute('data-dirty', k > 0 || editing);
     bar.replaceChildren(...[h('label', { class: 'check' }, allBox, k ? `المحدد: ${k}` : 'تحديد الكل'),
       k > 0 && !editing && fillable.length > 1 && btn('تعديل عدة أعمدة', () => bulk(sel), { cls: 'small' }), k > 0 && !editing && btn(sel.some(s => s.active) ? 'إخراج من القوة' : 'إعادة إلى القوة', e => act(e, async () => { const on = !sel.some(s => s.active); await put(sel.map(s => full(s, { active: on }))); await done(on ? 'أُعيدوا إلى القوة' : 'أُخرجوا من القوة'); }), { cls: 'small' }),
-      k > 0 && !editing && btn('حذف المحدد', e => sure(e, [`حذف ${count(k, STU)}؟`, 'الحذف نهائي. ومن له استراحات مسجلة يبقى في الجدول خارج القوة.', 'حذف نهائي'], async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }), { cls: 'small danger' }),
+      k > 0 && !editing && btn('حذف المحدد', e => sure(e, [`حذف ${count(k, STU)}؟`, 'من له استراحات مسجلة يبقى في الجدول خارج القوة.', 'حذف'], async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و'), undoDelete(r, count(k, STU))); }), { cls: 'small danger' }),
       editing ? [btn(edits.size ? `حفظ التعديلات (${edits.size})` : 'حفظ التعديلات', e => act(e, async () => { if (edits.size) await put([...edits].map(([id, ch]) => full(all.find(s => s.id === id), ch))); await done('حُفظت التعديلات'); }), { cls: 'small main', disabled: !edits.size }), btn('إنهاء دون حفظ', async () => { if (!edits.size || await confirmBox('إنهاء دون حفظ؟', 'التعديلات التي كتبتها في الجدول ستُفقد.', 'إنهاء دون حفظ')) { edits.clear(); editing = false; draw(); } }, { cls: 'small ghost' })]
         : btn('تعديل الجدول', () => { editing = true; draw(); }, { cls: 'small rare', icon: 'table' }), !editing && btn('أعمدة الجدول', () => columnsDialog(extra), { cls: 'small rare', icon: 'gear' }), k > 0 && fill].flat().filter(Boolean));
   };
@@ -84,8 +88,8 @@ async function studentsPage() {
 }
 /* أعمدة إضافية يختارها المستخدم: إضافة وتسمية وحذف */
 function columnsDialog(fields) {
-  const list = h('div', { class: 'collist' }), add = f => { const i = h('input', { value: f.label || '', maxlength: 40, required: true, 'aria-label': 'اسم العمود' }), row = h('div', { 'data-key': f.key }, i, btn('', async () => { if (!f.key || await confirmBox(`حذف عمود «${f.label}»؟`, 'يُحذف معه كل ما كُتب فيه لجميع الطلاب. يُنفذ عند الحفظ.', 'حذف العمود')) { row.remove(); d.dispatchEvent(new Event('input')); } }, { icon: 'close', cls: 'ghost', title: 'حذف العمود' })); list.append(row); return i; };
-  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await api('PUT', 'students/fields', { fields: [...list.children].map(r => ({ ...(r.dataset.key ? { key: r.dataset.key } : {}), label: r.firstChild.value.trim() })) }); d.close(); toast('حُفظت الأعمدة'); App.schema = await api('GET', 'schema'); refresh(); }); } },
+  const list = h('div', { class: 'collist' }), add = f => { const i = h('input', { value: f.label || '', maxlength: 40, required: true, 'aria-label': 'اسم العمود' }), row = h('div', { 'data-key': f.key }, i, btn('', async () => { if (!f.key || await confirmBox(`حذف عمود «${f.label}»؟`, 'يُحذف معه كل ما كُتب فيه لجميع الطلاب. يُنفذ عند الحفظ.', 'حذف العمود')) { const at = row.nextElementSibling; row.remove(); d.dispatchEvent(new Event('input')); removed('حُذف العمود من القائمة', `عمود ${i.value || f.label || 'جديد'}`, () => list.insertBefore(row, at?.parentElement === list ? at : null), list); } }, { icon: 'close', cls: 'ghost', title: 'حذف العمود' })); list.append(row); return i; };
+  const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { const gone = fields.filter(x => ![...list.children].some(r => r.dataset.key === x.key)), r = await api('PUT', 'students/fields', { fields: [...list.children].map(r => ({ ...(r.dataset.key ? { key: r.dataset.key } : {}), label: r.firstChild.value.trim() })) }); d.close(); toast('حُفظت الأعمدة', false, gone.length ? `حُذف ${gone.map(x => x.label).join('، ')}` : '', undoDelete(r, gone.map(x => `عمود ${x.label}`).join('، '))); App.schema = await api('GET', 'schema'); refresh(); }); } },
     h('p', { class: 'gap' }, 'الرقم العسكري والاسم والسرية والفصيل أعمدة ثابتة. أضف ما تحتاجه معها، مثل الرتبة أو الهاتف. يراها كل من له صلاحية فتح الطلاب.'), list, btn('إضافة عمود', () => add({}).focus(), { icon: 'plus' }), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
   fields.forEach(add); const d = dialog('أعمدة جدول الطلاب', f);
 }
@@ -98,7 +102,7 @@ function editStudent(s) {
     d.close(); toast(s ? 'حُفظت بيانات الطالب' : 'أُضيف الطالب', false, [v.name.trim(), v.company.trim()].filter(Boolean).join('، ')); App.schema = await api('GET', 'schema'); refresh();
   }); } },
     h('div', { class: 'form' }, !s && unit, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), s && unit, input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
-    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => sure(e, [`حذف ${s.name}؟`, 'الحذف نهائي. وإن كانت له استراحات مسجلة يبقى خارج القوة.', 'حذف الطالب'], async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'أصبح خارج القوة', false, r.deleted ? s.name : `${s.name} له استراحات مسجلة، فلم يُحذف`); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }), { cls: 'danger' })));
+    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => sure(e, [`حذف ${s.name}؟`, 'إن كانت له استراحات مسجلة يبقى في الجدول خارج القوة.', 'حذف الطالب'], async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'أصبح خارج القوة', false, r.deleted ? s.name : `${s.name} له استراحات مسجلة، فلم يُحذف`, undoDelete(r, s.name)); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }), { cls: 'danger' })));
   const d = dialog(s ? 'تعديل طالب' : 'إضافة طالب', f);
 }
 

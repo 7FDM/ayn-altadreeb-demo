@@ -63,7 +63,7 @@ function printDialog(key, week, save) {
 const REMOVABLE = '.pr-p, .pr-n, .kq > div, .pr tbody tr';
 async function editPaper(key, original) {
   const desk = h('div', { class: 'desk' }), pages = h('span', { class: 'soft' }), type = fileType(), run = (e, todo) => act(e, async () => { keep(); await output(todo, type.querySelector('select').value, key); });
-  const bar = h('div', { class: 'desk-bar' }, btn('طباعة', e => run(e, 'print'), { icon: 'print', cls: 'main' }), type, btn('حفظ', e => run(e, 'save'), { icon: 'down' }), btn('مشاركة', e => run(e, 'share'), { icon: 'out' }), btn('استرجاع الأصل', e => act(e, async () => { delete DRAFTS[key]; paperNow().replaceWith(Save.copy(original)); await open(); }), { icon: 'repeat' }), pages);
+  const bar = h('div', { class: 'desk-bar' }, btn('طباعة', e => run(e, 'print'), { icon: 'print', cls: 'main' }), type, btn('حفظ', e => run(e, 'save'), { icon: 'down' }), btn('مشاركة', e => run(e, 'share'), { icon: 'out' }), btn('استرجاع الأصل', e => act(e, async () => { keep(); const was = DRAFTS[key]; delete DRAFTS[key]; paperNow().replaceWith(Save.copy(original)); await open(); if (was) removed('رجعت الورقة إلى الأصل', 'تعديلاتك على الورقة', async () => { DRAFTS[key] = was; paperNow().replaceWith(Save.copy(was.paper)); await open(); }, desk); }), { icon: 'repeat' }), pages);
   const d = dialog('تعديل الورقة', h('div', { class: 'body' }, h('p', { class: 'soft gap' }, 'اضغط على أي نص في الورقة واكتب. التعديل لهذه الورقة فقط، ولا يغير السجلات المحفوظة في الموقع.'), bar, desk), { wide: true, onclose: () => keep() });
   d.classList.add('sheet');
   let sheet = null, touched = false;
@@ -92,7 +92,8 @@ async function editPaper(key, original) {
     el.querySelectorAll(REMOVABLE).forEach(n => n.append(make('button', { type: 'button', className: 'ed-x', textContent: '×', title: 'حذف من الورقة' })));
     const measure = () => { const n = count(); pages.textContent = n === 1 ? 'الورقة صفحة واحدة' : `عدد الصفحات: ${n}`; };
     doc.addEventListener('input', () => { touched = true; measure(); });
-    doc.addEventListener('click', e => { const x = e.target.closest('.ed-x'); if (x) { touched = true; x.parentElement.remove(); measure(); } });
+    doc.addEventListener('click', e => { const x = e.target.closest('.ed-x'); if (!x) return; const n = x.parentElement, from = n.parentElement, at = n.nextSibling; touched = true; n.remove(); measure(); undoable('سطر الورقة', () => { from.insertBefore(n, at?.parentNode === from ? at : null); measure(); }, doc.defaultView.frameElement); });
+    doc.addEventListener('keydown', undoKey);
     doc.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('.tx, .pr-n')) { e.preventDefault(); e.target.blur(); } else if (e.key === 'Escape') d.close(); });
     doc.addEventListener('paste', e => { e.preventDefault(); doc.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
     sheet = el; measure();

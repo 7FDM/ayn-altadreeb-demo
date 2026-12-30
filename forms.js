@@ -120,7 +120,7 @@ function openRecord(sec, r, preset = {}, locked = false) {
   const picker = h('input', { type: 'file', multiple: true, accept: '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.ppt,.pptx' });
   const anon = h('input', { type: 'checkbox', onchange: () => { att.hidden = anon.checked; picker.value = ''; } });
   const att = h('div', { class: 'field full' }, h('span', {}, 'المرفقات'), r?.files.length ? h('ul', { class: 'files' }, r.files.map(f => h('li', {}, icon('clip'), h('a', { href: '#', onclick: e => { e.preventDefault(); act(e, () => Demo.save('files/' + f.id, f.name)); } }, f.name), h('span', { class: 'soft' }, `${Math.ceil(f.size / 1024)} ك.ب`),
-    !ro && (delall || r.mine) && btn('حذف', e => sure(e, ['حذف المرفق؟', `يُحذف «${f.name}» من هذا السجل.`, 'حذف المرفق'], async () => { await api('DELETE', 'files/' + f.id); d.close(); toast('حُذف المرفق', false, f.name); refresh(); }), { cls: 'ghost small' })))) : ro && h('p', { class: 'soft' }, 'لا توجد مرفقات'),
+    !ro && (delall || r.mine) && btn('حذف', e => sure(e, ['حذف المرفق؟', `يُحذف «${f.name}» من هذا السجل.`, 'حذف المرفق'], async () => { const x = await api('DELETE', 'files/' + f.id); d.close(); toast('حُذف المرفق', false, f.name, undoDelete(x, `المرفق ${f.name}`)); refresh(); }), { cls: 'ghost small' })))) : ro && h('p', { class: 'soft' }, 'لا توجد مرفقات'),
     !ro && [picker, h('small', {}, 'PDF أو صور أو Word أو Excel أو PowerPoint، حتى 10 ميجابايت للملف')]);
   const canSave = !ro || (sug && review && r);
   const form = h('form', { onchange: sync, onsubmit: e => {
@@ -145,7 +145,7 @@ function openRecord(sec, r, preset = {}, locked = false) {
       sug && !r && h('label', { class: 'check full' }, anon, 'إرسال بدون اسمي (لن يظهر في قائمتك بعد الإرسال)'), att),
     r && h('p', { class: 'soft' }, `أضافه ${r.author}، ${stamp(r.created_at)}`),
     (canSave || r) && h('footer', {}, canSave && btn(r ? 'حفظ التعديل' : 'حفظ', null, { type: 'submit', cls: 'main' }),
-      r && !locked && sec.can_del && (delall || r.mine) && btn('حذف السجل', e => sure(e, ['حذف هذا السجل؟', 'يختفي من التقارير والإحصائيات.', 'حذف السجل'], async () => { await api('DELETE', 'records/' + r.id); d.close(); toast('حُذف السجل'); refresh(); }), { cls: 'danger' })));
+      r && !locked && sec.can_del && (delall || r.mine) && btn('حذف السجل', e => sure(e, ['حذف هذا السجل؟', 'يختفي من التقارير والإحصائيات.', 'حذف السجل'], async () => { const x = await api('DELETE', 'records/' + r.id), what = `${sec.one}، ${shortDate(r.date)}`; d.close(); toast('حُذف السجل', false, what, undoDelete(x, what)); refresh(); }), { cls: 'danger' })));
   const d = dialog(r ? sec.one : `إضافة ${sec.one}`, form, { wide: true });
   sync();
   return d;
