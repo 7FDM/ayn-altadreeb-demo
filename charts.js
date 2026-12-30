@@ -31,16 +31,16 @@ function figure(id, title, note, views, head, rows, o = {}) {
 
 function hbars(rows, o = {}) {
   const max = o.max || Math.max(1, ...rows.map(r => r.value || 0));
-  return h('div', { class: 'hbars' }, rows.map(r => tip(h('div', { class: 'hb' }, h('span', { class: 'lb' }, sparse(rows.length, i, r.label)),
+  return h('div', { class: 'hbars' }, rows.map(r => tip(h('div', { class: 'hb' }, h('span', { class: 'lb' }, r.label),
     h('span', { class: 'tr' }, h('i', { class: r.cls || 's1', style: { width: (r.value || 0) / max * 84 + '%' } }), h('b', {}, r.value))), r.tip || `${r.label}: ${r.value}`)));
 }
 /* فترة طويلة: يُكتب نحو ثمانية تواريخ تحت الرسم فلا تتداخل، والباقي يظهر عند لمس النقطة */
 const sparse = (n, i, label) => n <= 14 ? label : i % Math.ceil(n / 8) ? '' : h('span', { style: { display: 'flex', 'justify-content': 'center', 'white-space': 'nowrap' } }, label);
-function columns(rows) {
+function columns(rows, dated) {
   const top = Math.max(1, ...rows.map(r => r.value || 0)), last = rows.length - 1, peak = rows.findIndex(r => r.value === top);
   return h('div', { class: 'cols' }, rows.map((r, i) => tip(h('div', { class: 'col' },
     h('span', { class: 'plot' }, (rows.length <= 5 || i === last || i === peak) && r.value != null && h('b', {}, r.value), h('i', { class: 's1', style: { height: (r.value || 0) / top * 78 + '%' } })),
-    h('span', { class: 'lb' }, r.label)), r.tip || `${r.label}: ${r.value ?? 'لا بيانات'}`)));
+    h('span', { class: 'lb' }, dated ? sparse(rows.length, i, r.label) : r.label)), r.tip || `${r.label}: ${r.value ?? 'لا بيانات'}`)));
 }
 /* خط زمني من اليمين إلى اليسار */
 function line(rows, o = {}) {
