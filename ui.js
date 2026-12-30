@@ -162,7 +162,7 @@ const unseat = d => { if (d.contains($('#toasts'))) seat([...document.querySelec
 /* إشعار قصير في طرف الشاشة. more سطر ثانٍ: اسم من تغيّر أو ما يترتب على العملية. back: ما يسترجعه زر «تراجع» */
 function toast(msg, bad, more = '', back = null) {
   const kept = !bad && Demo.local?.();          // حُفظ في الجهاز ولم يصل الخادم بعد
-  if (kept) { msg = 'حُفظ في هذا الجهاز'; more = [more, kept].filter(Boolean).join('. '); }
+  if (kept) { if (!back) msg = 'حُفظ في هذا الجهاز'; more = [more, kept].filter(Boolean).join('. '); }
   const box = seat(), t = h('div', { class: 'toast' + (bad ? ' bad' : kept ? ' kept' : '') }, h('span', { class: 'mark' }, icon(bad ? 'alert' : kept ? 'clock' : 'check')), h('div', {}, h('b', {}, msg), more && h('p', {}, more)),
     back && h('button', { type: 'button', class: 'undo', title: 'Ctrl+Z', onclick: () => undo(back) }, icon('back'), 'تراجع'),
     h('button', { type: 'button', 'aria-label': 'إغلاق الإشعار', onclick: () => t.remove() }, icon('close')));
