@@ -36,7 +36,7 @@ async function studentsPage() {
   const fillFor = () => { const k = fillKey.value; fillText.maxLength = LIMIT(k); fillText.setAttribute('list', 'hint-' + k); fillQuick.replaceChildren(quickValues(k, all, fillText)); };
   const fill = h('form', { class: 'fill', onsubmit: e => { e.preventDefault(); act(e, async () => {
     const k = fillKey.value, label = fillable.find(c => c[0] === k)[1], v = fillText.value.trim(), sel = all.filter(s => picked.has(s.id));
-    if (!v && !confirm(`الخانة فارغة. مسح «${label}» من ${count(sel.length, STU)}؟`)) return;
+    if (!v && !await confirmBox(`مسح «${label}»؟`, `الخانة فارغة، فيُمسح ما كُتب في هذا العمود للمحددين: ${count(sel.length, STU)}.`, 'مسح')) return;
     if (editing) { for (const s of sel) edits.set(s.id, { ...edits.get(s.id), [k]: v }); draw(); return; }
     await put(sel.map(s => full(s, { [k]: v }))); await done(v ? `كُتب «${v}» في عمود «${label}» لـ ${count(sel.length, STU)}` : `مُسح «${label}» من ${count(sel.length, STU)}`);
   }); } }, h('b', {}, 'كتابة للمحددين'), fillKey, fillText, btn('كتابة', null, { type: 'submit', cls: 'small main' }), fillQuick);
@@ -46,8 +46,8 @@ async function studentsPage() {
     bar.classList.toggle('on', k > 0 || editing); box.toggleAttribute('data-dirty', k > 0 || editing);
     bar.replaceChildren(...[h('label', { class: 'check' }, allBox, k ? `المحدد: ${k}` : 'تحديد الكل'),
       k > 0 && !editing && fillable.length > 1 && btn('تعديل عدة أعمدة', () => bulk(sel), { cls: 'small' }), k > 0 && !editing && btn(sel.some(s => s.active) ? 'إخراج من القوة' : 'إعادة إلى القوة', e => act(e, async () => { const on = !sel.some(s => s.active); await put(sel.map(s => full(s, { active: on }))); await done(on ? 'أُعيدوا إلى القوة' : 'أُخرجوا من القوة'); }), { cls: 'small' }),
-      k > 0 && !editing && btn('حذف المحدد', e => { if (confirm(`حذف ${count(k, STU)} نهائيًا؟ من له استراحات مسجلة يبقى في الجدول خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }); }, { cls: 'small danger' }),
-      editing ? [btn(edits.size ? `حفظ التعديلات (${edits.size})` : 'حفظ التعديلات', e => act(e, async () => { if (edits.size) await put([...edits].map(([id, ch]) => full(all.find(s => s.id === id), ch))); await done('حُفظت التعديلات'); }), { cls: 'small main', disabled: !edits.size }), btn('إنهاء دون حفظ', () => { if (!edits.size || confirm('تجاهل التعديلات؟')) { edits.clear(); editing = false; draw(); } }, { cls: 'small ghost' })]
+      k > 0 && !editing && btn('حذف المحدد', e => sure(e, [`حذف ${count(k, STU)}؟`, 'الحذف نهائي. ومن له استراحات مسجلة يبقى في الجدول خارج القوة.', 'حذف نهائي'], async () => { const r = await api('POST', 'students/delete', { ids: sel.map(s => s.id) }); await done([r.deleted && `حُذف ${count(r.deleted, STU)}`, r.kept && `بقي ${count(r.kept, STU)} خارج القوة لوجود استراحات`].filter(Boolean).join('، و')); }), { cls: 'small danger' }),
+      editing ? [btn(edits.size ? `حفظ التعديلات (${edits.size})` : 'حفظ التعديلات', e => act(e, async () => { if (edits.size) await put([...edits].map(([id, ch]) => full(all.find(s => s.id === id), ch))); await done('حُفظت التعديلات'); }), { cls: 'small main', disabled: !edits.size }), btn('إنهاء دون حفظ', async () => { if (!edits.size || await confirmBox('إنهاء دون حفظ؟', 'التعديلات التي كتبتها في الجدول ستُفقد.', 'إنهاء دون حفظ')) { edits.clear(); editing = false; draw(); } }, { cls: 'small ghost' })]
         : btn('تعديل الجدول', () => { editing = true; draw(); }, { cls: 'small rare', icon: 'table' }), !editing && btn('أعمدة الجدول', () => columnsDialog(extra), { cls: 'small rare', icon: 'gear' }), k > 0 && fill].flat().filter(Boolean));
   };
   const draw = () => {
@@ -84,7 +84,7 @@ async function studentsPage() {
 }
 /* أعمدة إضافية يختارها المستخدم: إضافة وتسمية وحذف */
 function columnsDialog(fields) {
-  const list = h('div', { class: 'collist' }), add = f => { const i = h('input', { value: f.label || '', maxlength: 40, required: true, 'aria-label': 'اسم العمود' }), row = h('div', { 'data-key': f.key }, i, btn('', () => { if (!f.key || confirm(`حذف عمود «${f.label}» وكل ما كُتب فيه لجميع الطلاب؟ يُنفذ عند الحفظ.`)) { row.remove(); d.dispatchEvent(new Event('input')); } }, { icon: 'close', cls: 'ghost', title: 'حذف العمود' })); list.append(row); return i; };
+  const list = h('div', { class: 'collist' }), add = f => { const i = h('input', { value: f.label || '', maxlength: 40, required: true, 'aria-label': 'اسم العمود' }), row = h('div', { 'data-key': f.key }, i, btn('', async () => { if (!f.key || await confirmBox(`حذف عمود «${f.label}»؟`, 'يُحذف معه كل ما كُتب فيه لجميع الطلاب. يُنفذ عند الحفظ.', 'حذف العمود')) { row.remove(); d.dispatchEvent(new Event('input')); } }, { icon: 'close', cls: 'ghost', title: 'حذف العمود' })); list.append(row); return i; };
   const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await api('PUT', 'students/fields', { fields: [...list.children].map(r => ({ ...(r.dataset.key ? { key: r.dataset.key } : {}), label: r.firstChild.value.trim() })) }); d.close(); toast('حُفظت الأعمدة'); App.schema = await api('GET', 'schema'); refresh(); }); } },
     h('p', { class: 'gap' }, 'الرقم العسكري والاسم والسرية والفصيل أعمدة ثابتة. أضف ما تحتاجه معها، مثل الرتبة أو الهاتف. يراها كل من له صلاحية فتح الطلاب.'), list, btn('إضافة عمود', () => add({}).focus(), { icon: 'plus' }), h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' })));
   fields.forEach(add); const d = dialog('أعمدة جدول الطلاب', f);
@@ -95,10 +95,10 @@ function editStudent(s) {
   const f = h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => {
     const v = formOf(f), row = { number: latin(v.number).trim(), name: v.name, company: v.company, platoon: v.platoon, extra: Object.fromEntries(extra.map(x => [x.key, v['f:' + x.key].trim()]).filter(([, t]) => t)) };
     if (s) await api('PUT', 'students/' + s.id, { ...row, active: active.checked }); else { const r = await api('POST', 'students', { rows: [row] }); if (!r.added) throw new Error('الرقم مستخدم لطالب آخر'); }
-    d.close(); toast('حُفظ الطالب'); App.schema = await api('GET', 'schema'); refresh();
+    d.close(); toast(s ? 'حُفظت بيانات الطالب' : 'أُضيف الطالب', false, [v.name.trim(), v.company.trim()].filter(Boolean).join('، ')); App.schema = await api('GET', 'schema'); refresh();
   }); } },
     h('div', { class: 'form' }, !s && unit, input('الرقم العسكري', 'number', 'text', { value: s?.number, required: false, placeholder: 'يمكن إضافته لاحقًا' }), input('الاسم', 'name', 'text', { value: s?.name }), s && unit, input('الفصيل', 'platoon', 'text', { value: s?.platoon, required: false }), extra.map(x => input(x.label, 'f:' + x.key, 'text', { value: s?.extra?.[x.key], required: false, maxlength: 200 })), s && h('label', { class: 'check' }, active, 'على القوة')),
-    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => { if (confirm(`حذف ${s.name} نهائيًا؟ إن كانت له استراحات مسجلة يبقى خارج القوة.`)) act(e, async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'له استراحات مسجلة، فأصبح خارج القوة'); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }); }, { cls: 'danger' })));
+    h('footer', {}, btn('حفظ', null, { type: 'submit', cls: 'main' }), s && btn('حذف الطالب', e => sure(e, [`حذف ${s.name}؟`, 'الحذف نهائي. وإن كانت له استراحات مسجلة يبقى خارج القوة.', 'حذف الطالب'], async () => { const r = await api('POST', 'students/delete', { ids: [s.id] }); d.close(); toast(r.deleted ? 'حُذف الطالب' : 'أصبح خارج القوة', false, r.deleted ? s.name : `${s.name} له استراحات مسجلة، فلم يُحذف`); App.schema = await api('GET', 'schema'); if (r.deleted && location.hash.startsWith('#/student/')) location.hash = '#/students'; else refresh(); }), { cls: 'danger' })));
   const d = dialog(s ? 'تعديل طالب' : 'إضافة طالب', f);
 }
 

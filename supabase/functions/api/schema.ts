@@ -67,10 +67,13 @@ const sectionPerms = (k: string, ms: string[]) => [...ms.filter(m => !(m === 'ed
 /* ما لا تعمل الصلاحية دونه */
 export const NEEDS: Record<string, string[]> = {
   day: ['read.shifts'], daily: ['read.shifts'], week: ['read.breaks'], breakstats: ['read.breaks'], students: ['read.breaks'], returns: ['read.breaks'],
-  export: ['browse'], act: ['alerts'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], review: ['read.suggestions'], arrange: ['week'],
+  export: ['browse'], roster: ['students'], request: ['returns'], supervise: ['returns'], approve: ['day'], review: ['read.suggestions'], arrange: ['week'],
   ...Object.fromEntries(keys.flatMap(k => ['add', 'edit', 'del'].map(m => [`${m}.${k}`, [`read.${k}`, ...(m === 'add' ? MUST[k].map(x => `field.${k}.${x}`) : [])]]))),
 };
 const ALL_PERMS = new Set([...Object.keys(PERMS), ...keys.flatMap(k => sectionPerms(k, modes))]);
+
+/** صلاحيات صفحة التنبيهات بعد حذفها: قد تبقى في حساب محفوظ أو متصفح لم يُحدَّث */
+const RETIRED = new Set(['alerts', 'act']);
 
 function expand(perms: string[]): Set<string> {
   const out = new Set<string>(), todo = [...perms];
@@ -88,6 +91,7 @@ export function rolePerms(role: string): Set<string> {
 /** يرجع null إن طابقت صلاحيات الدور، فيتبع الحساب دوره */
 export function cleanPerms(role: string, v: any): string[] | null {
   if (v == null || role === 'admin') return null;
+  if (Array.isArray(v)) v = v.filter(x => !RETIRED.has(x));
   if (!Array.isArray(v) || !v.every(x => typeof x === 'string' && ALL_PERMS.has(x))) throw new Bad('صلاحيات غير معروفة');
   const all = expand(v), writes = (s: string) => all.has('add.' + s) || all.has('edit.' + s);
   const out = [...all].filter(p => !p.startsWith('field.') || writes(p.split('.')[1])).sort(), base = rolePerms(role);
