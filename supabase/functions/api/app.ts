@@ -90,6 +90,7 @@ async function unlocked(x: Ctx, section: string, ...dates: string[]) {
 async function cleanRecord(x: Ctx, section: string, body: Data, id: number | null, old?: Data): Promise<[string, Data]> {
   const d = parseDate(body.date), data = schema.clean(section, body.data, false, x.sections[section], old);
   if (section === 'breaks' && !(await x.c`select 1 from ayn.students where id = ${data.student_id}`).length) throw new Bad('اختر طالبًا من القائمة');
+  if (section === 'breaks' && data.hospital > data.days) throw new Bad('أيام المستشفى أكثر من مدة الاستراحة. صحح أحد الرقمين');
   if (section === 'rest' && data.done === 'لم تُنفذ' && data.actual_min > 0) throw new Bad('كتبت مدة فعلية لراحة لم تُنفذ. صحح أحد الحقلين');
   if (section === 'shifts') {
     if (data.done === 'لم تُنفذ' && (data.actual || data.ended)) throw new Bad('كتبت وقتًا لنوبة لم تُنفذ. احذف الوقت أو صحح التنفيذ');
@@ -207,7 +208,7 @@ route('GET', 'day', async x => {
   const [approval] = await x.c`select date, by, at, note from ayn.approvals where date = ${d}`;
   const counts = await strengthAt(x, d, st.values()), plans = d === today() ? await returnPlans(x) : [], shown = x.u.can.has('week') ? Object.keys(schema.SECTIONS) : readable(x.u);
   const on_break = (await load(x, addDays(d, -120), d, ['breaks'])).map(r => ({ r, until: addDays(r.date, r.data.days - 1), s: st.get(r.data.student_id) })).filter(b => b.until >= d)
-    .map(({ r, until, s }) => ({ name: s?.name ?? '', number: s?.number ?? '', platoon: s?.platoon ?? '', injury: r.data.injury, cause: r.data.cause, until }));
+    .map(({ r, until, s }) => ({ name: s?.name ?? '', number: s?.number ?? '', platoon: s?.platoon ?? '', injury: r.data.injury, cause: r.data.cause, until, id: r.id, hospital: r.data.hospital && addDays(r.date, r.data.hospital - 1) >= d ? addDays(r.date, r.data.hospital - 1) : '' }));
   return { partial: plans.filter(p => p.stage === 1 || p.stage === 2).length, date: d, records: await view(x, recs), approval: approval || null, missing: stats.missing(day).filter(k => shown.includes(k)),
     strength: Object.values(counts).reduce((a, b) => a + b, 0), on_break, schedule: x.get('schedule'), companies: { list: schema.COMPANIES, counts },
     indexes: schema.INDEXES.filter(([k]) => shown.includes(stats.sectionOf(k))).map(([k, l]) => ({ key: k, label: w[`i.${k}`] ?? l, value: stats.rnd(stats.index(k, day[stats.sectionOf(k)] || [], x.late)) })) };
