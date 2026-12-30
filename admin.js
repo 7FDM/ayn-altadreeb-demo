@@ -4,9 +4,9 @@ async function settingsPage() {
   const s = await api('GET', 'settings'), tab = STATE.settings || 'look';
   const T = { look: ['الألوان والخط', lookForm], brand: ['الهوية والشعار', brandForm], reports: ['التقارير', reportForm], words: ['الكلمات والعناوين', wordsForm], lists: ['القوائم', listsForm] };
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'إعدادات الموقع'), h('p', {}, 'ألوان الموقع وخطه وهويته وتقاريره وكلماته وقوائمه.')),
-      btn('إرجاع كل الإعدادات', e => { if (confirm('ترجع الألوان والهوية والشعارات والكلمات والقوائم إلى الأصل. السجلات والحسابات وجدول النوبات لا تتأثر. هل تريد المتابعة؟')) act(e, async () => { await api('DELETE', 'settings'); $('#main form')?.removeAttribute('data-dirty'); await settled('رجعت الإعدادات إلى الأصل'); }); }, { cls: 'danger' }),
+      btn('إرجاع كل الإعدادات', e => sure(e, ['إرجاع كل الإعدادات؟', 'ترجع الألوان والهوية والشعارات والكلمات والقوائم إلى الأصل. السجلات والحسابات وجدول النوبات لا تتأثر.', 'إرجاع الإعدادات'], async () => { await api('DELETE', 'settings'); $('#main form')?.removeAttribute('data-dirty'); await settled('رجعت الإعدادات إلى الأصل'); }), { cls: 'danger' }),
       !App.demo && btn('نسخة احتياطية', e => act(e, () => Demo.save('backup', `ayn-${today()}.json`)), { icon: 'down', title: 'تنزيل كل البيانات في ملف، دون كلمات المرور ومحتوى المرفقات' })),
-    h('div', { class: 'tabs in' }, Object.entries(T).map(([k, v]) => h('button', { type: 'button', 'aria-pressed': k === tab, onclick: () => { if ($('#main [data-dirty]') && !confirm('لم تحفظ التعديلات. هل تريد الانتقال؟')) return; STATE.settings = k; route(); } }, v[0]))), T[tab][1](s)];
+    h('div', { class: 'tabs in' }, Object.entries(T).map(([k, v]) => h('button', { type: 'button', 'aria-pressed': k === tab, onclick: async () => { if ($('#main [data-dirty]') && !await confirmBox('الانتقال دون حفظ؟', 'لم تحفظ التعديلات، وستُفقد عند الانتقال.', 'انتقال دون حفظ')) return; STATE.settings = k; route(); } }, v[0]))), T[tab][1](s)];
 }
 const settled = async msg => { toast(msg); const st = await api('GET', 'state'); applyBrand(st.brand); App.schema = await api('GET', 'schema'); App.version = (await api('GET', 'version')).v; shell(); route(); };
 const dirtyForm = (onsave, ...kids) => { const f = h('form', { oninput: () => { f.dataset.dirty = '1'; }, onsubmit: e => { e.preventDefault(); act(e, onsave); } }, kids); return f; };
@@ -46,7 +46,7 @@ function lookForm(s) {
 /* خانة شعار: رفع أو إزالة. الموقع والطباعة لكل منهما شعاره */
 function logoField(label, help, path, img, has) {
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', 'aria-label': label });
-  return { file, box: h('div', { class: 'field full' }, h('span', {}, label), h('div', { class: 'logo-row' }, img, file, has && btn('إزالة', e => { if (confirm(`إزالة «${label}» والعودة إلى الأصلي؟`)) act(e, async () => { await api('DELETE', path); await settled('أُزيل الشعار'); }); }, { cls: 'small' })), h('small', {}, help)),
+  return { file, box: h('div', { class: 'field full' }, h('span', {}, label), h('div', { class: 'logo-row' }, img, file, has && btn('إزالة', e => sure(e, [`إزالة «${label}»؟`, 'يعود الشعار الأصلي مكانه.', 'إزالة الشعار'], async () => { await api('DELETE', path); await settled('أُزيل الشعار'); }), { cls: 'small' })), h('small', {}, help)),
     save: async () => { const x = file.files[0]; if (!x) return; if (x.size > 2097152) throw new Error('الشعار أكبر من 2 ميجابايت'); if (!/^image\/(png|jpeg)$/.test(x.type)) throw new Error('الشعار يجب أن يكون صورة PNG أو JPG'); await api('POST', path, x); } };
 }
 function brandForm(s) {
@@ -89,7 +89,7 @@ function listsForm(s) {
     return h('fieldset', { class: 'field listbox' }, h('legend', {}, x.label), box, btn('إضافة خيار', () => { row('', box).querySelector('input').focus(); f.dataset.dirty = '1'; }, { icon: 'plus', cls: 'small' })); });
   const f = dirtyForm(async () => { const out = { ...s.lists }; for (const [k, b] of Object.entries(boxes)) out[k] = [...b.querySelectorAll('input')].map(i => i.value.trim()); await api('PUT', 'settings/lists', { value: out }); delete f.dataset.dirty; await settled('حُفظت القوائم'); },
     h('p', { class: 'soft gap' }, 'رتّب الخيارات بالسحب أو بالأسهم. حذف خيار أو تغييره لا يمس السجلات السابقة.'), h('div', { class: 'form' }, lists),
-    locked.length > 0 && h('p', { class: 'soft gap' }, `قوائم ثابتة لأن المؤشرات والتنبيهات تُحسب منها: ${locked.map(x => x.label).join('، ')}.`), h('footer', { class: 'row' }, btn('حفظ القوائم', null, { type: 'submit', cls: 'main' }),
+    locked.length > 0 && h('p', { class: 'soft gap' }, `قوائم ثابتة لأن المؤشرات تُحسب منها: ${locked.map(x => x.label).join('، ')}.`), h('footer', { class: 'row' }, btn('حفظ القوائم', null, { type: 'submit', cls: 'main' }),
       btn('إرجاع القوائم الأصلية', () => { for (const [k, b] of Object.entries(boxes)) { b.replaceChildren(); s.list_defaults[k].forEach(o => row(o, b)); } f.dataset.dirty = '1'; }, { cls: 'ghost' })));
   return h('section', {}, pickGroup('lg', groups), h('br'), f);
 }

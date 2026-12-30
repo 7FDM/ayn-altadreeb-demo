@@ -87,7 +87,7 @@ async function dayPage() {
     const keep = () => { const x = { time: v().value, end: till().value, note: n ? n.value : '', name: nm ? nm.value : '' }, any = x.time || x.end || x.note || x.name; if (any) { drafts[key] = x; t.dataset.dirty = '1'; } else { delete drafts[key]; delete t.dataset.dirty; } };
     t.addEventListener('input', keep); [t2, n, nm].forEach(x => x && x.addEventListener('input', keep)); keep();
     return [h('tr', {}, nm ? h('td', { class: 'nm' }, nm) : head, h('td', { class: 'tm' }, t2 ? [h('div', { class: 'tm2' }, h('small', {}, 'البداية'), t), h('div', { class: 'tm2' }, h('small', {}, 'الانتهاء'), t2)] : t), h('td', { class: 'st' }, chip('', 'لم تُسجل')), h('td', { class: 'go noprint' },
-      btn('تسجيل', e => act(e, async () => { if (!called()) { nm.focus(); throw new Error('اكتب اسم النوبة أولًا'); } if (!v().value && !till().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().checkValidity()) { v().focus(); throw new Error(`اكتب وقت بداية «${called()}» مثل 07:30`); } if (!till().checkValidity()) { till().focus(); throw new Error(`اكتب وقت انتهاء «${called()}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: called(), ...(planned ? { planned } : {}), actual: v().value, ...(till().value ? { ended: till().value } : {}), ...(n && n.value.trim() ? { notes: n.value.trim() } : {}) } }); delete drafts[key]; toast(`سُجلت نوبة ${called()}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` }))), n && under(n)];
+      btn('تسجيل', e => act(e, async () => { if (!called()) { nm.focus(); throw new Error('اكتب اسم النوبة أولًا'); } if (!v().value && !till().value && d.date === today()) v().value = nowTime(); if (!v().value || !v().validity.valid) { v().focus(); throw new Error(`اكتب وقت بداية «${called()}» مثل 07:30`); } if (!till().validity.valid) { till().focus(); throw new Error(`اكتب وقت انتهاء «${called()}» مثل 07:30`); } await api('POST', 'records/shifts', { date: d.date, data: { type: called(), ...(planned ? { planned } : {}), actual: v().value, ...(till().value ? { ended: till().value } : {}), ...(n && n.value.trim() ? { notes: n.value.trim() } : {}) } }); delete drafts[key]; toast(`سُجلت نوبة ${called()}`); delete t.dataset.dirty; refresh(); }), { cls: 'small main', title: d.date === today() ? `تسجيل ${name}، وإن تُرك الوقت فارغًا يُسجل الوقت الحالي` : `تسجيل ${name}` }))), n && under(n)];
   };
   const away = awayOf(d.on_break), B = sections.breaks;
   const names = (title, list, none, end) => [h('h3', {}, title), list.length ? stackTable(['الطالب', 'الحالة', 'حتى'], list.map(b => h('tr', {}, cell('الطالب', whoIs(b)), cell('الحالة', b.injury), cell('حتى', shortDate(b[end]))))) : h('p', { class: 'soft' }, none)];
@@ -161,7 +161,7 @@ function dailyForm(d, S, items) {
     for (const x of list) {
       const v = x.values(), type = x.name || v.type, stop = (k, m) => { x.box.scrollIntoView({ block: 'center' }); x.of(k).focus(); throw new Error(m); };
       if (!type) stop('type', 'اكتب اسم النوبة الجديدة');
-      for (const k of ['planned', 'actual', 'ended']) if (!x.of(k).checkValidity()) stop(k, `اكتب وقت «${type}» مثل 07:30`);
+      for (const k of ['planned', 'actual', 'ended']) if (!x.of(k).validity.valid) stop(k, `اكتب وقت «${type}» مثل 07:30`);
       if (!v.actual && v.done !== 'لم تُنفذ') stop('actual', `اكتب وقت بداية نوبة «${type}»، أو اختر أنها لم تُنفذ`);
     }
     for (const x of list) {
@@ -180,7 +180,7 @@ function dailyForm(d, S, items) {
     toast(n ? `نُقلت مكونات ${count(n, W.shift)}. راجعها ثم احفظ` : 'لا توجد خانات فارغة لنوبات مسجلة');
   };
   return h('section', {}, h('div', { class: 'sec-h' }, h('p', { class: 'soft' }, 'عدّل ما تريد ثم احفظ مرة واحدة. النوبة التي لم يحن وقتها اتركها كما هي.'), btn('نقل المكونات من آخر يوم', e => act(e, copy), { icon: 'repeat', cls: 'small' })), box,
-    h('div', { class: 'acts dr-f' }, btn('حفظ التقرير', e => act(e, save), { icon: 'check', cls: 'main' }), S.can_add && btn('إضافة نوبة لهذا اليوم', () => { const x = add({ name: '', planned: '' }); box.dataset.dirty = '1'; x.el.type.focus(); }, { icon: 'plus' }), btn('إلغاء', () => { if (!box.dataset.dirty || confirm('لم تحفظ التغييرات. هل تريد الخروج؟')) leave(); }, { cls: 'ghost' })));
+    h('div', { class: 'acts dr-f' }, btn('حفظ التقرير', e => act(e, save), { icon: 'check', cls: 'main' }), S.can_add && btn('إضافة نوبة لهذا اليوم', () => { const x = add({ name: '', planned: '' }); box.dataset.dirty = '1'; x.el.type.focus(); }, { icon: 'plus' }), btn('إلغاء', async () => { if (!box.dataset.dirty || await confirmBox('الخروج دون حفظ؟', 'لم تحفظ التغييرات، وستُفقد عند الخروج.', 'خروج دون حفظ')) leave(); }, { cls: 'ghost' })));
 }
 
 /* ---------- التقرير الأسبوعي ---------- */
@@ -258,23 +258,4 @@ async function breakPage() {
     figure('btrend', 'الاستراحات عبر الأسابيع', 'حسب تاريخ بداية الأسبوع', [['خط', 'line', line(tr)], ['أعمدة', 'week', columns(tr)]], ['بداية الأسبوع', 'العدد'], b.total ? tr.map(t => [t.label, t.value]) : []),
     b.companies.length > 0 && unit('comp', 'الاستراحات حسب السرية', b.companies),
     h('section', { class: 'wide' }, h('h2', {}, 'طلاب تكررت استراحاتهم'), b.top.length ? stackTable(['الطالب', 'الاستراحات', 'مجموع الأيام', 'أكثر إصابة', 'السبب الغالب'], b.top.map(t => h('tr', {}, cell('الطالب', studentLink(t.student_id, whoIs(t))), cell('الاستراحات', t.count), cell('مجموع الأيام', t.days), cell('أكثر إصابة', t.same > 1 ? chip('bad', t.same === 2 ? `${t.injury} مرتين` : `${t.injury} ${t.same} مرات`) : t.injury), cell('السبب الغالب', t.cause)))) : h('p', { class: 'empty' }, 'لا يوجد تكرار في هذه الفترة.')))];
-}
-
-/* ---------- التنبيهات: قسم لكل موضوع ---------- */
-const LEVEL = { critical: ['bad', 'عاجل'], serious: ['warn', 'مهم'], warning: ['', 'للمتابعة'] };
-async function alertsPage() {
-  const all = await api('GET', 'alerts'), secs = App.schema.sections, pg = App.schema.pages, canAck = App.schema.can.act, open = all.filter(a => !a.ack);
-  const topics = [...Object.values(secs).map(s => [s.key, s.label, s.icon]), secs.breaks && ['returns', pg.returns.label, 'steps']].filter(Boolean);
-  if (STATE.topic && !topics.some(t => t[0] === STATE.topic)) STATE.topic = '';
-  const item = a => h('div', { class: 'alert' }, chip(...LEVEL[a.level]), h('div', {}, h('h3', {}, a.title), h('p', {}, a.body), h('p', { class: 'soft' }, a.ack ? `الإجراء: ${a.ack.note} (${a.ack.by}، ${stamp(a.ack.at)})` : `${shortDate(a.date)}، موجه إلى ${a.to}`)),
-    !a.ack && (a.section === 'returns' ? h('a', { class: 'btn small', href: '#/returns' }, 'فتح الخطة') : canAck && btn('تسجيل الإجراء', () => ask(a.title, 'ما الإجراء المتخذ؟', 'حفظ الإجراء', true, async note => { await api('POST', 'alerts/ack', { key: a.key, note }); toast('سُجل الإجراء'); refresh(); }), { cls: 'small' })));
-  const box = h('div'), n = k => open.filter(a => a.section === k).length;
-  const draw = () => {
-    [...bar.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.k === (STATE.topic || '')));
-    const list = topics.filter(t => !STATE.topic || t[0] === STATE.topic).filter(t => STATE.topic || n(t[0])), done = all.filter(a => a.ack && (!STATE.topic || a.section === STATE.topic));
-    box.replaceChildren(...(list.length ? list.map(([k, l, ic]) => h('section', {}, h('h2', { class: 'ti' }, icon(ic), l, h('span', { class: 'cnt' }, n(k))), n(k) ? open.filter(a => a.section === k).map(item) : h('p', { class: 'empty' }, 'لا توجد تنبيهات مفتوحة في هذا القسم.'))) : [h('section', {}, h('p', { class: 'empty' }, 'لا توجد تنبيهات مفتوحة.'))]), done.length ? h('details', { class: 'done-box' }, h('summary', {}, `اتُخذ فيها إجراء: ${done.length}`), done.map(item)) : '');
-  };
-  const bar = h('div', { class: 'topics' }, [['', 'الكل', 'alert'], ...topics].map(([k, l, ic]) => h('button', { type: 'button', 'data-k': k, onclick: () => { STATE.topic = k; draw(); } }, icon(ic), h('span', {}, l), (k ? n(k) : open.length) > 0 && h('b', {}, k ? n(k) : open.length))));
-  draw();
-  return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, pg.alerts.label), h('p', {}, pg.alerts.hint))), bar, box];
 }

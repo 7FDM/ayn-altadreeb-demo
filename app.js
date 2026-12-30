@@ -73,8 +73,8 @@ const DOORS = [
   ['people', 'الطلاب', 'people', ['students', 's/breaks', 'returns', 's/suggestions']],
   ['admin', 'الإدارة', 'gear', ['users', 'settings', 'schedule', 'audit']]];
 const FIXED = { settings: 'إعدادات الموقع', users: 'إدارة الحسابات', audit: 'سجل التدقيق', help: 'طريقة الاستخدام' };
-const PAGES = { day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, alerts: alertsPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
-const PAGE_ICONS = { day: 'log', daily: 'day', week: 'week', breakstats: 'chart', alerts: 'bell', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
+const PAGES = { day: dayPage, daily: dailyPage, week: weekPage, breakstats: breakPage, students: studentsPage, returns: returnsPage, schedule: schedulePage, settings: settingsPage, users: usersPage, audit: auditPage, help: helpPage };
+const PAGE_ICONS = { day: 'log', daily: 'day', week: 'week', breakstats: 'chart', students: 'people', returns: 'steps', settings: 'gear', schedule: 'clock', users: 'user', audit: 'lock' };
 const title = r => r.startsWith('s/') ? App.schema.sections[r.slice(2)].label : FIXED[r] || App.schema.pages[r].label;
 function allowed(r) {
   const { sections, can } = App.schema;
@@ -101,14 +101,13 @@ function shell() {
   nav.addEventListener('keydown', e => { if (e.key === 'Escape') { nav.querySelector('.open > .knob')?.focus(); drawer(null); nav.classList.add('quiet'); } });
   nav.addEventListener('pointerleave', () => nav.classList.remove('quiet'));
   nav.addEventListener('focusout', e => { if (e.relatedTarget && !nav.contains(e.relatedTarget)) drawer(null); });
-  const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); STATE.topic = ''; location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
+  const as = role => e => act(e, async () => { menu.hidePopover(); await api('POST', 'act-as', { role }); location.hash = ''; await boot(); toast(role ? `تعمل الآن بدور ${roles[role]}` : 'عدت إلى حسابك الأساسي'); });
   const menu = h('div', { popover: 'auto', class: 'menu', id: 'usermenu' }, h('p', {}, h('b', {}, u.name), h('span', {}, roles[u.role])),
     u.switch.length > 0 && [h('h3', {}, 'العمل بدور آخر'), acting && h('button', { onclick: as(null) }, icon('back'), 'العودة إلى حسابي'), u.switch.filter(r => r !== u.role).map(r => h('button', { onclick: as(r) }, icon('swap'), roles[r]))],
     h('h3', {}, 'الحساب'), installBtn(''), h('button', { onclick: () => { menu.hidePopover(); location.hash = '#/help'; } }, icon('help'), 'طريقة الاستخدام'), h('button', { onclick: () => { menu.hidePopover(); changePw(); } }, icon('key'), 'تغيير كلمة المرور'),
-    h('button', { onclick: e => act(e, async () => { if (Demo.leave && !Demo.leave()) return; await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
+    h('button', { onclick: e => act(e, async () => { if (Demo.leave && !await Demo.leave()) return; await api('POST', 'logout', {}); location.hash = ''; boot(); }) }, icon('out'), 'تسجيل الخروج'));
   $('#app').replaceChildren(h('div', { class: 'shell' + (nav.querySelectorAll('a').length < 2 ? ' solo' : '') }, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/' }, brandLogo(), h('span', {}, h('b', {}, B.name), B.unit && h('small', {}, B.unit))),
       App.schema.can.search && h('button', { type: 'button', class: 'search', onclick: searchBox, 'aria-label': 'بحث' }, icon('search'), h('span', {}, 'ابحث برقم طالب أو عنوان محاضرة')), h('span', { class: 'live', id: 'live' }),
-      allowed('alerts') && h('a', { class: 'btn ghost bell', href: '#/alerts', 'aria-label': 'التنبيهات' }, icon('bell'), h('b', { id: 'nalerts', hidden: true })),
       h('button', { type: 'button', class: 'btn ghost me', popovertarget: 'usermenu', 'aria-label': 'حسابي' }, icon('user'), h('span', {}, roles[u.role])), menu), shade,
     nav, h('div', { class: 'page' }, Demo.bar?.(), acting && h('div', { class: 'acting' }, h('span', {}, `تعمل بدور ${roles[u.role]}. كل إجراء يُسجل باسمك.`), btn('العودة إلى حسابي', as(null), { cls: 'small', icon: 'back' })),
       App.demo && h('div', { class: 'demo' }, 'نسخة تجريبية: البيانات مختلقة، وما تكتبه يُحفظ في هذا المتصفح فقط دون حماية. لا تكتب بيانات حقيقية.'),
@@ -141,15 +140,10 @@ async function route() {
     document.title = `${$('#main h1')?.textContent || title(base)} | ${App.brand.name}`;
     $('#live').textContent = Demo.seen?.() || `آخر تحديث ${nowTime()}`;
     scrollTo(0, same ? y : 0);
-    badge();
   } catch (e) {
     if (e.status === 401) return boot();
     if (me === drawing) $('#main').replaceChildren(h('h1', {}, 'تعذر فتح الصفحة'), h('p', {}, e.message), btn('إعادة المحاولة', route));
   } finally { clearTimeout(slow); if (me === drawing) $('#main')?.classList.remove('wait'); }
-}
-async function badge() {
-  const n = $('#nalerts'); if (!n) return;
-  try { const open = (await api('GET', 'alerts')).filter(a => !a.ack).length; n.textContent = open; n.hidden = !open; n.parentElement.setAttribute('aria-label', `التنبيهات المفتوحة: ${open}`); } catch { /* تظهر المشكلة في الصفحة نفسها */ }
 }
 addEventListener('hashchange', route);
 
@@ -192,7 +186,7 @@ function renewed(all) {
   whole ||= !!all; clearTimeout(renewing);
   renewing = setTimeout(() => { if (!App.schema || !App.user) return; if (busy()) { pending = true; return; } const f = whole ? redraw : route; whole = false; f().catch(e => { if (e.status === 401) boot(); }); }, 60);
 }
-const busy = () => $('dialog') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || $('#main [data-dirty]') || $(':popover-open');
+const busy = () => $('dialog') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || $('#main [data-dirty]') || $(':popover-open:not(#toasts)');
 setInterval(async () => {
   if (!App.user || !App.schema || document.hidden) return;
   try {
@@ -265,7 +259,7 @@ async function usersPage() {
     if (open) more.scrollIntoView({ block: 'nearest' });
   };
   const toggle = u => e => act(e, async () => { await put(u, { active: !u.active }); toast(u.active ? `أُوقف حساب ${u.name}` : `فُعّل حساب ${u.name}`); route(); });
-  const del = u => e => { if (confirm(`حذف حساب ${u.name}؟ لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.`)) act(e, async () => { await api('DELETE', 'users/' + u.id); toast('حُذف الحساب'); route(); }); };
+  const del = u => e => sure(e, [`حذف حساب ${u.name}؟`, 'لن يستطيع الدخول، وتبقى سجلاته السابقة باسمه.', 'حذف الحساب'], async () => { await api('DELETE', 'users/' + u.id); toast('حُذف الحساب', false, u.name); route(); });
   return [h('div', { class: 'head' }, h('div', {}, h('h1', {}, FIXED.users), h('p', {}, 'أنشئ حسابًا لكل شخص، واختر دوره، وزد في صلاحياته أو أنقص منها متى شئت.')), btn('إنشاء حساب', () => edit(null), { icon: 'plus', cls: 'main' })),
     App.demo && h('p', { class: 'soft gap' }, 'الحسابات محفوظة في هذا المتصفح فقط، فلا يدخل بها أحد من جهاز آخر.'),
     h('section', {}, h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الاسم', 'اسم المستخدم', 'الصلاحية', 'آخر دخول', 'الحالة', ''].map(x => h('th', {}, x)))), h('tbody', {}, all.map(u => h('tr', {}, h('td', { 'data-l': 'الاسم' }, h('b', {}, u.name)), h('td', { 'data-l': 'اسم المستخدم' }, h('bdi', {}, u.username)), h('td', { 'data-l': 'الصلاحية' }, roles[u.role], u.custom && [' ', chip('warn', 'مخصصة')]), h('td', { 'data-l': 'آخر دخول' }, u.last_login ? stamp(u.last_login) : 'لم يدخل بعد'), h('td', { 'data-l': 'الحالة' }, u.active ? chip('good', 'مفعل') : chip('bad', 'موقوف')),

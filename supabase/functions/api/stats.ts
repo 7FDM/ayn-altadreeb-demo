@@ -1,4 +1,4 @@
-/* المؤشرات والإحصائيات والتنبيهات. دوال صرفة تعمل على قوائم السجلات */
+/* المؤشرات والإحصائيات. دوال صرفة تعمل على قوائم السجلات */
 import { addDays, daysBetween, INDEXES, K_MARCH, K_SPORT, SECTIONS, STAGES, weekday } from './schema.ts';
 import type { Data } from './schema.ts';
 
@@ -20,7 +20,6 @@ const rnd1 = (x: number) => { const q = x * 4; return Number.isInteger(q) && q %
 function groupBy<K>(rows: Rec[], key: (r: Rec) => K) { const m = new Map<K, Rec[]>(); for (const r of rows) { const k = key(r); m.has(k) ? m.get(k)!.push(r) : m.set(k, [r]); } return m; }
 /** الأكثر تكرارًا أولًا، والمتساوي بترتيب ظهوره */
 function common(xs: string[]) { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); }
-const latest = (rs: Rec[]) => rs.reduce((a, b) => b.date > a.date || b.date === a.date && b.id > a.id ? b : a);
 const minutesWord = (n: number) => n >= 3 && n <= 10 ? 'دقائق' : 'دقيقة';
 const range = (n: number) => [...Array(n).keys()];
 
@@ -166,51 +165,6 @@ export function risk(breaks: Rec[], recent: Rec[], students: Students, plans: Ma
     out.set(sid, { score: n, level: n >= 60 ? 'high' : n >= 30 ? 'medium' : 'low', reasons });
   }
   return out;
-}
-
-export type Alert = { key: string; level: string; section: string; title: string; body: string; date: string; to: string };
-/** recs: آخر 30 يومًا. المفتاح يتغير مع كل حدث جديد فيظهر التنبيه مرة أخرى */
-export function alerts(recs: Rec[], students: Students, today: string, plans: Plan[], late: number): Alert[] {
-  const out: Alert[] = [], recent = addDays(today, -14);
-  const add = (key: string, level: string, section: string, title: string, body: string, date: string, to: string) => out.push({ key, level, section, title, body, date, to });
-  const SPORT = 'قسم الشؤون الرياضية', FOOD = 'قسم الإعاشة', TRAIN = 'قسم التدريب', LEAD = 'هيئة السيطرة';
-  for (const { id: i, section: sec, date, data: d } of recs) {
-    if (date < recent) continue;
-    if (sec === 'sports' && d.kind === K_MARCH && ((d.struggling || 0) > 0 || (d.coordination || 5) <= 2))
-      add(`march:${i}`, 'serious', sec, 'مضاعفة التمارين التوافقية', `ضعف في التوافق الحركي العصبي بحصة «${d.activity}». ${d.struggling ? `عدد من يجدون صعوبة: ${d.struggling}. ` : ''}المطلوب من الشؤون الرياضية زيادة التمارين التوافقية.`, date, SPORT);
-    if (sec === 'meals') {
-      if (d.safety === 'غير سليمة') add(`unsafe:${i}`, 'critical', sec, 'وجبة غير سليمة', `${d.meal}: ${d.items}`, date, FOOD);
-      if (d.enough === 'ناقصة جدًا') add(`short:${i}`, 'serious', sec, 'كمية الوجبة ناقصة جدًا', `${d.meal}: ${d.items}`, date, FOOD);
-      if (d.enough === 'ناقصة' || d.safety === 'سليمة مع ملاحظة') add(`note:${i}`, 'warning', sec, `ملاحظة على «${d.meal}»`, `السلامة: ${d.safety}، والكمية: ${d.enough}.`, date, FOOD);
-    }
-    if (sec === 'lectures' && d.impact <= 2) add(`impact:${i}`, 'warning', sec, 'أثر محاضرة ضعيف', `«${d.title}» ألقاها ${d.lecturer}. راجع الأسلوب أو أعد المحاضرة.`, date, TRAIN);
-    if (sec === 'open' && d.done === 'لم تُنفذ') add(`open:${i}`, 'warning', sec, 'نشاط مفتوح لم يُنفذ', `${d.activity}: ${d.plan}`, date, TRAIN);
-    if (sec === 'suggestions' && d.status === 'جديد' && date <= addDays(today, -3)) add(`sug:${i}`, 'warning', sec, `${d.kind} دون رد`, `«${d.title}» لم يُرد عليه منذ 3 أيام أو أكثر.`, date, LEAD);
-    if (sec === 'shifts' && (delay(d) || 0) > Math.max(15, late)) add(`late:${i}`, 'warning', sec, `تأخر «${d.type}»`, `تأخرت النوبة ${delay(d)} دقيقة عن الوقت المقرر.`, date, TRAIN);
-  }
-  for (const [sid, bs] of groupBy(recs.filter(r => r.section === 'breaks'), b => b.data.student_id)) {
-    const s = students.get(sid);
-    if (!s?.active) continue;
-    const last = latest(bs), [inj, n] = common(bs.map(b => b.data.injury))[0];
-    if (n >= 2 && inj !== 'أخرى') add(`repeat:${sid}:${last.id}`, n >= 3 ? 'critical' : 'serious', 'breaks', `إصابة متكررة: ${s.name}`, `«${inj}» تكررت ${n} مرات خلال 30 يومًا. راجع خطة العودة قبل إشراك الطالب في حصص عالية الشدة.`, last.date, LEAD);
-    else if (bs.length >= 3) add(`many:${sid}:${last.id}`, 'serious', 'breaks', `استراحات كثيرة: ${s.name}`, `${bs.length} استراحات خلال 30 يومًا بأسباب مختلفة.`, last.date, LEAD);
-  }
-  for (const p of plans) {
-    if (p.stage === 3) continue;
-    if (p.requested_by) add(`req:${p.record_id}:${p.stage}`, 'serious', 'returns', `طلب انتقال: ${p.name}`, `من «${STAGES[p.stage]}» إلى «${STAGES[p.stage + 1]}». طلبه ${p.requested_by}.`, p.until, 'المشرف');
-    else if (p.stage === 0 && p.until < addDays(today, -1)) add(`idle:${p.record_id}`, 'warning', 'returns', `لم تبدأ العودة: ${p.name}`, `انتهت الاستراحة (${p.injury}) ولم ينتقل الطالب إلى التمرين الخفيف.`, p.until, 'المشرف');
-  }
-  const miss = recs.filter(r => r.section === 'rest' && r.data.done === 'لم تُنفذ' && r.date >= addDays(today, -7));
-  if (miss.length >= 2) { const last = latest(miss); add(`rest:${last.id}`, 'serious', 'rest', 'الراحة المقررة لا تُنفذ', `${miss.length} نوبات راحة لم تُنفذ خلال آخر 7 أيام.`, last.date, TRAIN); }
-  const days = byDay(recs);
-  let run = 0;
-  for (let i = 14; i >= 0; i--) {
-    const d = addDays(today, -i), x = intensity(days.get(d));
-    run = x !== null && x >= HARD ? run + 1 : 0;
-    if (run === 3) { add(`load:${d}`, 'serious', 'sports', 'حِمل رياضي عالٍ متواصل', 'ثلاثة أيام متتالية بشدة 8 أو أكثر. يُنصح بيوم استشفاء.', d, SPORT); run = 0; }
-  }
-  const rank: Record<string, number> = { critical: 0, serious: 1, warning: 2 };
-  return out.sort((a, b) => rank[a.level] - rank[b.level] || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
 export const missing = (day: Day) => Object.keys(SECTIONS).filter(k => !['breaks', 'suggestions'].includes(k) && !day[k]?.length);
