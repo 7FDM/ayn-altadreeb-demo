@@ -41,7 +41,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', print: 'M7 9V4h10v5M5 9h14v8h-3v3H8v-3H5zM8 15h8',
   next: 'M15 5l-7 7 7 7', prev: 'M9 5l7 7-7 7', down: 'M12 4v11M7 11l5 5 5-5M5 20h14', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
   out: 'M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4', menu: 'M4 6h16M4 12h16M4 18h16', check: 'M5 12l5 5 9-10', clip: 'M18 9l-7.500 7.500a2.500 2.500 0 0 1-3.500-3.500L15 5a4 4 0 0 1 5.500 5.500L12 19',
-  gear: 'M12 9a3 3 0 1 0 .1 0M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100', search: 'M11 4a7 7 0 1 0 .1 0M16 16l5 5', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
+  gear: 'M12 9a3 3 0 1 0 .1 0M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100', search: 'M11 4a7 7 0 1 0 .1 0M16 16l5 5',
   user: 'M12 4a4 4 0 1 0 .1 0M4 21c0-4 3.500-7 8-7s8 3 8 7', swap: 'M4 8h15l-4-4M20 16H5l4 4', back: 'M4 12h13a4 4 0 0 1 0 8h-3M4 12l5-5M4 12l5 5', up: 'M6 15l6-6 6 6', dn: 'M6 9l6 6 6-6', grip: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
   repeat: 'M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3', upload: 'M12 16V5M7 10l5-5 5 5M5 20h14', table: 'M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14', bars: 'M20 4v16M20 7H6M20 12h-9M20 17H9', line: 'M3 17l5-6 4 3 8-9', heat: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   steps: 'M20 19h-4v-4h-4v-4H8V7H4', open_page: 'M6 3h8l4 4v14H6zM14 3v4h4',
@@ -70,7 +70,7 @@ const midTime = d => { if (!d?.actual || !d.ended) return ''; const m = Math.rou
 /* عدّ عربي سليم: [مفرد، مثنى، جمع، تمييز] */
 const count = (n, [one, two, few, many]) => n === 0 ? `لا ${many}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
 const W = { brk: ['استراحة واحدة', 'استراحتان', 'استراحات', 'استراحة'], day: ['يوم واحد', 'يومان', 'أيام', 'يوم'], min: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
-  stu: ['طالب واحد', 'طالبان', 'طلاب', 'طالب'], shift: ['نوبة واحدة', 'نوبتان', 'نوبات', 'نوبة'], al: ['تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهًا'] };
+  stu: ['طالب واحد', 'طالبان', 'طلاب', 'طالب'], shift: ['نوبة واحدة', 'نوبتان', 'نوبات', 'نوبة'] };
 
 /* ---------- ألوان الموقع وخطه: كل الدرجات في app.css مشتقة من هذه القيم ---------- */
 const contrast = (a, b) => {
@@ -120,11 +120,19 @@ async function api(method, path, body, headers = {}) {
   if (!r.ok) throw Object.assign(new Error(out.error || 'تعذر تنفيذ الطلب'), { status: r.status });
   return method === 'GET' ? inTime(out) : out;
 }
-function toast(msg, bad) {
-  if (!bad) msg = Demo.local?.() || msg;
-  const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, icon(bad ? 'alert' : 'check'), msg);
-  $('#toasts').append(t);
-  setTimeout(() => t.remove(), bad ? 7000 : 3500);
+/* إشعار قصير في طرف الشاشة. more سطر ثانٍ: اسم من تغيّر أو ما يترتب على العملية */
+function toast(msg, bad, more = '') {
+  const kept = !bad && Demo.local?.();          // حُفظ في الجهاز ولم يصل الخادم بعد
+  if (kept) { msg = 'حُفظ في هذا الجهاز'; more = [more, kept].filter(Boolean).join('. '); }
+  const box = $('#toasts'), t = h('div', { class: 'toast' + (bad ? ' bad' : kept ? ' kept' : '') }, h('span', { class: 'mark' }, icon(bad ? 'alert' : kept ? 'clock' : 'check')), h('div', {}, h('b', {}, msg), more && h('p', {}, more)),
+    h('button', { type: 'button', 'aria-label': 'إغلاق الإشعار', onclick: () => t.remove() }, icon('close')));
+  /* فوق كل شيء، ولو كانت نافذة مفتوحة */
+  if (box.showPopover) { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
+  box.append(t);
+  while (box.children.length > 3) box.firstChild.remove();
+  let timer; const leave = () => { timer = setTimeout(() => { t.classList.add('off'); setTimeout(() => { t.remove(); if (!box.children.length && box.matches(':popover-open')) box.hidePopover(); }, 200); }, bad ? 7000 : more ? 5000 : 3500); };
+  /* لا يختفي والمؤشر فوقه */
+  t.addEventListener('pointerenter', () => clearTimeout(timer)); t.addEventListener('pointerleave', leave); leave();
 }
 /* يشغّل إجراءً مع تعطيل الزر وإظهار الخطأ */
 async function act(e, fn) {
@@ -138,13 +146,52 @@ function dialog(title, body, o = {}) {
   const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title, onclose: () => { d.remove(); o.onclose?.(); } },
     h('header', {}, h('h2', {}, title), btn('', () => tryClose(), { icon: 'close', cls: 'ghost', title: 'إغلاق' })), body);
   let dirty = false;
-  const tryClose = () => { if (!dirty || confirm('لم تحفظ التغييرات. هل تريد الإغلاق؟')) d.close(); };
+  const tryClose = async () => { if (!dirty || await confirmBox('إغلاق دون حفظ؟', 'لم تحفظ التغييرات، وستُفقد عند الإغلاق.', 'إغلاق دون حفظ')) d.close(); };
   d.addEventListener('input', () => { dirty = true; });
   d.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
   document.body.append(d);
   d.showModal();
   return d;
 }
+/* تأكيد بتصميم الموقع بدل نافذة المتصفح. يرجع true إن وافق المستخدم */
+function confirmBox(title, text, verb, { danger = true, no = 'إلغاء' } = {}) {
+  return new Promise(ok => {
+    let yes = false;
+    const stay = btn(no, () => d.close()), d = h('dialog', { class: 'sure' + (danger ? ' danger' : ''), role: 'alertdialog', 'aria-labelledby': 'sure-t', 'aria-describedby': 'sure-p', onclose: () => { d.remove(); ok(yes); } },
+      h('div', { class: 'mark' }, icon(danger ? 'alert' : 'help')), h('h2', { id: 'sure-t' }, title), h('p', { id: 'sure-p' }, text),
+      h('footer', {}, btn(verb, () => { yes = true; d.close(); }, { cls: danger ? 'stop' : 'main' }), stay));
+    /* ضغطة خارج النافذة تلغي */
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    document.body.append(d); d.showModal(); stay.focus();
+  });
+}
+/* زر يحتاج إلى تأكيد: q ما يُعرض، وfn ما يُنفذ بعد الموافقة */
+async function sure(e, q, fn) { const b = e.currentTarget; if (await confirmBox(...q)) return act({ currentTarget: b }, fn); }
+
+/* الخانة الناقصة أو الخاطئة: الرسالة تحتها بلغة الموقع، بدل فقاعة المتصفح */
+function wrong(el) {
+  const v = el.validity;
+  if (v.customError) return el.validationMessage;
+  if (v.valueMissing) return el.type === 'radio' || el.tagName === 'SELECT' ? 'اختر قيمة' : 'هذه الخانة مطلوبة';
+  if (v.tooShort) return `اكتب ${el.minLength} أحرف على الأقل`;
+  if (v.rangeUnderflow || v.rangeOverflow) return el.min !== '' && el.max !== '' ? `اكتب رقمًا من ${el.min} إلى ${el.max}` : v.rangeUnderflow ? `أقل قيمة ${el.min}` : `أكبر قيمة ${el.max}`;
+  return v.badInput || v.stepMismatch ? 'اكتب رقمًا صحيحًا' : 'القيمة غير صحيحة';
+}
+let halted = null;
+document.addEventListener('invalid', e => {
+  const el = e.target, form = el.form; e.preventDefault();
+  if (halted && halted === form) return;          // رسالة واحدة في كل مرة، لأول خانة
+  halted = form; setTimeout(() => { halted = null; });
+  document.querySelectorAll('.wrong').forEach(x => x.remove());
+  const field = el.closest('.field') || el.closest('label'), msg = wrong(el);
+  if (!field) toast(msg, true);
+  else {
+    const note = h('small', { class: 'wrong', role: 'alert' }, msg), clear = () => { note.remove(); field.removeEventListener('input', clear); field.removeEventListener('change', clear); };
+    field.append(note); field.addEventListener('input', clear); field.addEventListener('change', clear);
+  }
+  el.closest('details')?.setAttribute('open', '');
+  (field || el).scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+}, true);
 function ask(title, label, verb, required, fn, value = '') {
   const t = h('textarea', { rows: 3, required, maxlength: 500, value });
   const d = dialog(title, h('form', { onsubmit: e => { e.preventDefault(); act(e, async () => { await fn(t.value); d.close(); }); } },

@@ -115,10 +115,11 @@ function Offline(raw, token) {
     const x = await peek(path.startsWith('records/') ? path : nameKey(path, q));
     return !x || x.span && (q.get('from') < x.span[0] || q.get('to') > x.span[1]) ? 0 : x.at;
   }
-  const CACHED = /^(state|schema|version|day|week|breakstats|alerts|people|people\/[\w:-]+|returns|settings|users|audit|search|records\/\w+|record\/\d+)$/;
+  const CACHED = /^(state|schema|version|day|week|breakstats|people|people\/[\w:-]+|returns|settings|users|audit|search|records\/\w+|record\/\d+)$/;
 
   /* ---------- الطابور ---------- */
-  const mine = list => list.filter(o => o.owner === me?.id);
+  /* ما سُجل لصفحة أُزيلت من الموقع لا يُعرض ولا يُرفع */
+  const mine = list => list.filter(o => o.owner === me?.id && (o.kind !== 'req' || RULES[o.rule]));
   /* رقم كُتب للسرايا قبل أن تُحسب من الجدول ولم يُرفع: لا حاجة إليه */
   async function reload() { ops = await tx(['queue'], 'readwrite', async s => (await done(s.getAll())).filter(o => o.kind !== 'req' || o.rule !== 'strength' || void s.delete(o.n))); draw(); }
   const changed = async () => { await reload(); channel?.postMessage(1); };
@@ -233,10 +234,6 @@ function Offline(raw, token) {
         const { action, note: n } = o.data, move = p => p.record_id !== o.record ? p : { ...p, stage: p.stage + (action === 'approve' ? 1 : action === 'back' ? -1 : 0), requested_by: action === 'request' ? o.name : '', request_note: action === 'request' ? n || '' : '' };
         return path === 'returns' ? out.map(move) : path.startsWith('people/') && out.plan ? { ...out, plan: move(out.plan) } : null;
       }, keep: () => null, rows: o => [['الطالب', o.who, ''], ['الإجراء', { approve: 'الموافقة على الانتقال', back: 'إرجاع مرحلة', request: 'طلب الانتقال', refuse: 'رفض الانتقال' }[o.data.action], ''], ['الملاحظة', o.data.note, '']] },
-    ack: { label: 'معالجة تنبيه', method: 'POST', re: /^alerts\/ack$/, read: () => 'alerts', begin: (o, b, seen) => Object.assign(o, { data: b, base: seen.find(a => a.key === b.key)?.ack?.at || '' }),
-      clash: (o, now) => { const a = now.find(a => a.key === o.data.key); return !a ? 'done' : eq(a.ack?.at, o.base) ? '' : a.ack.by === o.name && a.ack.note === o.data.note ? 'done' : 'clash'; }, why: () => 'عالج شخص آخر هذا التنبيه قبلك.',
-      body: o => o.data, keep: (o, now) => ({ base: now.find(a => a.key === o.data.key)?.ack?.at || '' }), show: (path, out, o) => path === 'alerts' ? out.map(a => a.key === o.data.key ? { ...a, ack: { key: a.key, by: o.name, at: o.at, note: o.data.note } } : a) : null,
-      rows: (o, now) => [['الإجراء المتخذ', o.data.note, now.find(a => a.key === o.data.key)?.ack?.note || '']] },
   };
   const ruleFor = (method, p) => Object.keys(RULES).find(k => RULES[k].method === method && RULES[k].re.test(p));
   /* رد الخادم على تعديل: يُفحص الموجود أولًا، ثم يُرسل */
@@ -272,7 +269,7 @@ function Offline(raw, token) {
         s.add(o);
       });
     } catch (e) { console.error(e); throw say('لا يوجد اتصال، وتعذر الحفظ في هذا الجهاز. لا تغلق الصفحة قبل عودة الاتصال'); }
-    note = 'حُفظ في هذا الجهاز، ويُرفع تلقائيًا حين يعود الاتصال';
+    note = 'يُرفع تلقائيًا حين يعود الاتصال';
     await changed();
     if (!down) setTimeout(sync, 1000);
     return reply(back || { id: o.rid, version: o.version ?? 0 });
@@ -394,7 +391,7 @@ function Offline(raw, token) {
       if (p === 'state' && (!out.user || out.user.must_change)) { await wipe(); return boot(); }
       await learn(p, q, out);
       if (JSON.stringify(await recall(p, q)) === before) return;
-      if (p === 'alerts' && App.route !== 'alerts') badge(); else if (p === 'state' || p === 'schema') renewed(true); else if (reads.has(path)) renewed();
+      if (p === 'state' || p === 'schema') renewed(true); else if (reads.has(path)) renewed();
     } catch (e) { console.warn('renew', path, e); } finally { asking.delete(path); }
   }
   async function attachment(p, path) {
@@ -459,7 +456,7 @@ function Offline(raw, token) {
     for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -30)}&to=${addDays(t, 6)}`);
     if (can.week) list.push('week?start=' + t, 'week?start=' + week);          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
     if (can.week || can.breakstats) list.push(`breakstats?from=${addDays(t, -55)}&to=${t}`);
-    for (const k of ['returns', 'alerts']) if (can[k]) list.push(k);
+    if (can.returns) list.push('returns');
     if (can.students) list.push('people');
     if (can.admin) list.push('settings', 'users', 'audit');
     for (const x of list) {
@@ -552,7 +549,7 @@ function Offline(raw, token) {
     /* يحوّل الإضافة المرفوضة إلى تعديل على السجل الموجود، مع ما بعدها من مرفقات وتعديلات */
     const onto = () => finish(async s => { for (const x of await done(s.getAll())) if (x.rid === o.rid) s.put({ ...x, rid: String(now.id), rec: now, ...(x.n === o.n ? { kind: 'edit', version: now.version, error: null, status: null, op: crypto.randomUUID() } : {}) }); });
     const fresh = () => finish(async s => { const op = crypto.randomUUID(); for (const x of await done(s.getAll())) if (x.rid === o.rid) s.put({ ...x, rid: 'q:' + op, ...(x.n === o.n ? { kind: 'add', version: undefined, error: null, status: null, op } : {}) }); });
-    const drop = () => { if (confirm('حذف ما سجلته هنا؟ لن يمكن استرجاعه.')) finish(async s => { for (const x of await done(s.getAll())) if (o.kind === 'file' ? x.n === o.n : x.rid === o.rid) s.delete(x.n); }); };
+    const drop = async () => { if (await confirmBox('حذف ما سجلته هنا؟', 'لم يصل إلى الخادم، ولن يمكن استرجاعه.', 'حذف')) finish(async s => { for (const x of await done(s.getAll())) if (o.kind === 'file' ? x.n === o.n : x.rid === o.rid) s.delete(x.n); }); };
     const gone = o.kind === 'edit' && !now;
     const d = dialog('تسجيل لم يُرفع', h('div', { class: 'body' }, h('p', {}, h('b', {}, nameOf(o))), h('p', { class: 'err' }, gone ? 'حُذف هذا السجل من الخادم بعد أن فتحته.' : o.kind === 'edit' && o.status === 409 && now.version !== o.version ? 'عدّل شخص آخر هذا السجل قبل أن يُرفع تعديلك. اختر ما يبقى.' : o.error),
       fields.length > 0 && h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الخانة', 'ما كتبته', now && 'الموجود في الخادم'].filter(Boolean).map(x => h('th', {}, x)))), h('tbody', {}, fields.map(f => h('tr', {}, cell('الخانة', f.label), cell('ما كتبته', cellOf(f, mineRec)), now && cell('الموجود في الخادم', cellOf(f, now)))))),
@@ -568,7 +565,7 @@ function Offline(raw, token) {
     const d = dialog('تعديل لم يُرفع', h('div', { class: 'body' }, h('p', {}, h('b', {}, nameOf(o))), h('p', { class: 'err' }, R.clash?.(o, now) === 'clash' ? R.why?.(o, now) || 'غيّر شخص آخر هذه البيانات قبل أن يُرفع تعديلك. اختر ما يبقى.' : o.error),
       rows.length > 0 && h('table', { class: 'stack' }, h('thead', {}, h('tr', {}, ['الخانة', 'ما كتبته', 'الموجود في الخادم'].map(x => h('th', {}, x)))), h('tbody', {}, rows.map(([l, a, b]) => h('tr', {}, cell('الخانة', l), cell('ما كتبته', textOf(a)), cell('الموجود في الخادم', textOf(b)))))),
       h('footer', {}, kept !== null && btn(kept ? 'اعتماد ما كتبته' : 'إعادة المحاولة', () => finish(s => { s.put({ ...o, ...kept, error: null, status: null, op: crypto.randomUUID() }); }), { cls: 'main' }),
-        btn('الإبقاء على الموجود وحذف ما كتبته', () => { if (confirm('حذف ما كتبته هنا؟ لن يمكن استرجاعه.')) finish(s => { s.delete(o.n); }); }, { cls: 'danger' }))), { wide: true });
+        btn('الإبقاء على الموجود وحذف ما كتبته', async () => { if (await confirmBox('حذف ما كتبته هنا؟', 'لم يصل إلى الخادم، ولن يمكن استرجاعه.', 'حذف')) finish(s => { s.delete(o.n); }); }, { cls: 'danger' }))), { wide: true });
   }
 
   addEventListener('online', () => { sync(); });
@@ -585,6 +582,6 @@ function Offline(raw, token) {
     /* رسالة الحفظ تختلف حين يُحفظ في الجهاز */
     local: () => { const n = note; note = ''; return n; },
     seen: () => down && since ? `محفوظ قبل انقطاع الاتصال ${pad(new Date(since).getHours())}:${pad(new Date(since).getMinutes())}` : down ? 'بيانات محفوظة في الجهاز' : '',
-    leave: () => { const n = mine(ops).length; return !n || confirm(`لديك ${count(n, W2)} في هذا الجهاز لم تُرفع بعد. إن خرجت الآن تبقى محفوظة، وتُرفع حين تدخل بحسابك من هذا الجهاز. هل تريد الخروج؟`); },
+    leave: () => { const n = mine(ops).length; return !n || confirmBox('الخروج قبل الرفع؟', `لم يُرفع بعد من هذا الجهاز: ${count(n, W2)}. إن خرجت الآن يبقى محفوظًا، ويُرفع حين تدخل بحسابك من هذا الجهاز.`, 'تسجيل الخروج', { danger: false }); },
     down: x => x.say || 'هذا الإجراء يحتاج إلى اتصال بالإنترنت. أعد المحاولة حين يعود الاتصال' };
 }

@@ -5,7 +5,7 @@ import * as stats from './stats.ts';
 import { addDays, Bad, isObj, now, own, parseDate, text, today, weekday } from './schema.ts';
 import { checkPw, hashPw, sha, strong, tidyPw, token } from './secret.ts';
 import { seed } from './seed.ts';
-import type { Alert, Plan, Rec, Student } from './stats.ts';
+import type { Plan, Rec, Student } from './stats.ts';
 import type { Data } from './schema.ts';
 
 export type Store = { put(name: string, bytes: Uint8Array): Promise<void>; get(name: string): Promise<Uint8Array>; del(names: string[]): Promise<void> };
@@ -233,24 +233,6 @@ route('GET', 'breakstats', async x => {
   const a = x.date('from', addDays(today(), -55)), b = x.date('to', today());
   if (a > b) throw new Bad('تاريخ البداية بعد تاريخ النهاية');
   return stats.breakStats(await load(x, a, b), await students(x), a, b, today());
-});
-
-async function openAlerts(x: Ctx): Promise<(Alert & { ack: Data | null })[]> {
-  x.need('alerts');
-  const read = readable(x.u).filter(k => k !== 'suggestions' || overseer(x.u));
-  if (read.includes('breaks')) read.push('returns');
-  const acks = new Map((await x.c`select key, by, at, note from ayn.acks`).map((r: Data) => [r.key, r]));
-  return stats.alerts(await load(x, addDays(today(), -30), today()), await students(x), today(), await returnPlans(x), x.late)
-    .filter(a => read.includes(a.section)).map(a => ({ ...a, ack: (acks.get(a.key) as Data) || null }));
-}
-route('GET', 'alerts', openAlerts);
-route('POST', 'alerts/ack', async x => {
-  x.need('act');
-  const { key } = x.body, note = text(x.body.note, 'الإجراء المتخذ', 500, true);
-  if (!(await openAlerts(x)).some(a => a.key === key)) throw new Bad('التنبيه غير موجود', 404);
-  await x.c`insert into ayn.acks values (${key}, ${x.u.name}, ${now()}, ${note}) on conflict (key) do update set by = excluded.by, at = excluded.at, note = excluded.note`;
-  await x.audit(x.u.name, 'معالجة تنبيه', { key, note });
-  return {};
 });
 
 route('POST', 'approve', async x => {
