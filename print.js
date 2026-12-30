@@ -1,10 +1,10 @@
 'use strict';
 /* ---------- طباعة التقارير: ترويسة، وبطاقات أرقام، وفقرات مرقمة، وتوقيعان. كلها من سجلات الموقع ---------- */
-const arabic = s => String(s).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
-const western = s => String(s).replace(/[٠-٩]/g, c => c.charCodeAt(0) & 15);
-const hijri = s => { const p = Object.fromEntries(new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-arab', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(asDate(s)).map(x => [x.type, x.value])); return `${p.year}/${p.month}/${p.day}هـ`; };
-const hijriDay = s => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-arab', { day: 'numeric', month: 'long' }).format(asDate(s));
-const clock = t => t ? arabic(t.replace(':', '')) : '';
+/* كل أرقام التقارير إنجليزية، حتى ما كُتب بأرقام عربية في الملاحظات */
+const digits = s => String(s).replace(/[٠-٩]/g, c => c.charCodeAt(0) & 15);
+const hijri = s => { const p = Object.fromEntries(new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(asDate(s)).map(x => [x.type, x.value])); return `${p.year}/${p.month}/${p.day}هـ`; };
+const hijriDay = s => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long' }).format(asDate(s));
+const clock = t => digits(t || '');
 
 /* الموقعان يُحفظان في هذا المتصفح فقط. الملاحظات تخص كل تقرير فلا تُحفظ */
 const SIGNERS = [{ rank: '', name: '', title: 'معد التقرير' }, { rank: '', name: '', title: 'هيئة السيطرة' }], PAPER = {};
@@ -107,17 +107,17 @@ const signBox = () => h('div', { class: 'pr-s' }, signers().map(s => h('div', {}
 const paper = (head, ...body) => h('div', { class: 'ponly pr' }, head, body, signBox());
 /* مربعات النسب: [القيمة من 100 أو null، العنوان، التوضيح، المقارنة، نص بدل النسبة، عند الضغط] */
 const TILES = ['#1b7a5a', '#1f5fa8', '#96610a', '#6b3f7c'];
-const tiles = list => h('div', { class: 'kq' }, list.map(([v, title, note, diff, text, go], i) => h(go ? 'button' : 'div', { ...(go ? { type: 'button', onclick: go } : {}), 'data-c': TILES[i], style: { background: TILES[i], '--tc': TILES[i] } }, h('span', { class: 'rg' }, h('svg', { viewBox: '0 0 80 80', 'aria-hidden': 'true' }, h('circle', { cx: 40, cy: 40, r: 34, class: 'tr' }), v > 0 && h('circle', { cx: 40, cy: 40, r: 34, class: 'fl', pathLength: 100, 'stroke-dasharray': `${v} 100`, 'data-v': v })), h('b', {}, arabic(text ?? (v == null ? '-' : v + '٪')))),
-  h('div', {}, h('b', {}, title), h('span', {}, arabic(note || '')), diff && h('span', { class: 'df' }, arabic(diff))))));
+const tiles = list => h('div', { class: 'kq' }, list.map(([v, title, note, diff, text, go], i) => h(go ? 'button' : 'div', { ...(go ? { type: 'button', onclick: go } : {}), 'data-c': TILES[i], style: { background: TILES[i], '--tc': TILES[i] } }, h('span', { class: 'rg' }, h('svg', { viewBox: '0 0 80 80', 'aria-hidden': 'true' }, h('circle', { cx: 40, cy: 40, r: 34, class: 'tr' }), v > 0 && h('circle', { cx: 40, cy: 40, r: 34, class: 'fl', pathLength: 100, 'stroke-dasharray': `${v} 100`, 'data-v': v })), h('b', {}, digits(text ?? (v == null ? '-' : v + '%')))),
+  h('div', {}, h('b', {}, title), h('span', {}, digits(note || '')), diff && h('span', { class: 'df' }, digits(diff))))));
 const pct = (a, b) => b > 0 ? Math.round(a / b * 100) : null;
 const versus = (a, b, when) => a == null || b == null ? '' : a === b ? `مثل ${when}` : `${a > b ? '▲' : '▼'} ${Math.abs(a - b)} عن ${when}`;
 /* خلية فيها شريط بطول النسبة وبعده نصها */
 const bar = (p, text, tone) => ({ p, text, tone });
 /* أعمدة: عدد ما نُفذ في وقته وما تأخر وما لم يُنفذ في كل يوم */
 const SCORE = [['good', 'في الوقت'], ['warn', 'متأخرة أو جزئية'], ['bad', 'لم تُنفذ']];
-const stacked = (days, open) => { const max = Math.max(1, ...days.map(d => d.n.reduce((a, v) => a + v, 0))); return h('div', { class: 'pr-v' }, days.map(d => h(open ? 'button' : 'div', open ? { type: 'button', onclick: () => open(d.date), 'aria-label': `تقرير ${dayName(d.date)}` } : {}, [2, 1, 0].map(i => d.n[i] > 0 && h('i', { class: SCORE[i][0], style: { '--k': d.n[i] / max } }, arabic(d.n[i]))), h('small', {}, dayName(d.date))))); };
+const stacked = (days, open) => { const max = Math.max(1, ...days.map(d => d.n.reduce((a, v) => a + v, 0))); return h('div', { class: 'pr-v' }, days.map(d => h(open ? 'button' : 'div', open ? { type: 'button', onclick: () => open(d.date), 'aria-label': `تقرير ${dayName(d.date)}` } : {}, [2, 1, 0].map(i => d.n[i] > 0 && h('i', { class: SCORE[i][0], style: { '--k': d.n[i] / max } }, digits(d.n[i]))), h('small', {}, dayName(d.date))))); };
 const scoreOf = rs => SCORE.map(([k]) => rs.filter(r => shiftState(r)[0] === k).length);
-const legend = n => h('div', { class: 'lg' }, SCORE.map(([k, l], i) => h('b', { class: k }, `${l} ${arabic(n[i])}`)));
+const legend = n => h('div', { class: 'lg' }, SCORE.map(([k, l], i) => h('b', { class: k }, `${l} ${digits(n[i])}`)));
 /* فقرتان متجاورتان */
 const pair = (...x) => { const on = x.filter(Boolean); return on.length > 1 ? h('div', { class: 'pr-w' }, on) : on[0]; };
 const part = (title, ...x) => h('div', { class: 'pr-p' }, h('h2', {}, title), x);
@@ -134,10 +134,10 @@ const shiftRow = r => { const s = shiftState(r), t = r?.data || {}; return [took
 const SHIFT_HEAD = ['النوبة', 'الزمن المنقضي (دقيقة)', 'وقت التنفيذ', 'الحالة', 'مكونات النوبة', 'ملاحظات'];
 /* جدول الورقة. cols: [العنوان، العرض النسبي، الصنف]، والخلية نص أو [نص، صنف] */
 const ruled = (cols, rows) => { const all = cols.reduce((a, c) => a + c[1], 0); return h('table', { 'data-w': cols.map(c => c[1]).join() }, h('colgroup', {}, cols.map(c => h('col', { style: { width: c[1] / all * 100 + '%' } }))), h('thead', {}, h('tr', {}, cols.map(([t, , k]) => h('th', { class: k || '' }, t)))),
-  h('tbody', {}, rows.map(r => h('tr', {}, r.map((c, i) => { const [v, tone] = Array.isArray(c) ? c : [c], k = cols[i][2] || '', text = v == null || v === false ? '' : arabic(v?.text ?? v); return h('td', { class: [k, tone].filter(Boolean).join(' ') }, v?.text != null ? h('div', { class: 'br' }, v.p > 0 && h('i', { class: v.tone, style: { width: v.p * .5 + '%' } }), h('span', {}, text)) : k === 'st' && tone ? h('b', {}, text) : text); }))))); };
-const panel = (title, rows, none) => h('div', { class: 'pr-x' }, h('h3', {}, title), rows.length ? h('ul', {}, rows.map(([k, v]) => h('li', {}, h('span', {}, arabic(k)), h('b', {}, arabic(v))))) : h('p', {}, none));
+  h('tbody', {}, rows.map(r => h('tr', {}, r.map((c, i) => { const [v, tone] = Array.isArray(c) ? c : [c], k = cols[i][2] || '', text = v == null || v === false ? '' : digits(v?.text ?? v); return h('td', { class: [k, tone].filter(Boolean).join(' ') }, v?.text != null ? h('div', { class: 'br' }, v.p > 0 && h('i', { class: v.tone, style: { width: v.p * .5 + '%' } }), h('span', {}, text)) : k === 'st' && tone ? h('b', {}, text) : text); }))))); };
+const panel = (title, rows, none) => h('div', { class: 'pr-x' }, h('h3', {}, title), rows.length ? h('ul', {}, rows.map(([k, v]) => h('li', {}, h('span', {}, digits(k)), h('b', {}, digits(v))))) : h('p', {}, none));
 const tally = (rows, fn) => Object.entries(rows.reduce((a, r) => { const k = fn(r); a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
-const noteBox = (key, ...x) => { const own = PAPER[key]?.notes; return (x.flat().some(Boolean) || own) && h('div', { class: 'pr-n' }, x, own && h('p', {}, h('b', {}, 'ملاحظات: '), h('span', {}, arabic(own)))); };
+const noteBox = (key, ...x) => { const own = PAPER[key]?.notes; return (x.flat().some(Boolean) || own) && h('div', { class: 'pr-n' }, x, own && h('p', {}, h('b', {}, 'ملاحظات: '), h('span', {}, digits(own)))); };
 const barTone = v => v >= 85 ? 'good' : v >= 70 ? 'fair' : v >= 50 ? 'warn' : 'bad';
 const levelTone = v => v == null ? '' : v >= 85 ? 't-green' : v >= 70 ? 't-gray' : v >= 50 ? 't-yellow' : 't-red';
 
@@ -164,7 +164,7 @@ function weekPaper(w, x) {
   const of = (k, d) => (x[k] || []).filter(r => !d || r.date === d), late = r => r.data.done !== 'لم تُنفذ' && lateBy(r.data) > App.brand.late, un = r => r.data.done === 'لم تُنفذ', sh = of('shifts'), brk = of('breaks');
   const names = (l, rs) => rs.length > 0 && `${l}: ${rs.map(r => r.data.type || r.data.kind).join('، ')}`, lines = a => a.filter(Boolean).join('\n');
   /* مجموع الزمن المنقضي لما سُجلت بدايته وانتهاؤه */
-  const total = rs => { const t = rs.map(r => took(r.data)).filter(v => v != null); return t.length ? t.reduce((a, v) => a + v, 0) : null; };
+  const total = rs => { const t = rs.filter(r => !overnight(r.data)).map(r => took(r.data)).filter(v => v != null); return t.length ? t.reduce((a, v) => a + v, 0) : null; };
   const days = [['اليوم', 10, 'nm', d => `${dayName(d)}\n${hijriDay(d)}`], x.shifts && ['النوبات', 9, 'v', d => of('shifts', d).length || ''], x.shifts && ['الزمن المنقضي', 14, '', d => span(total(of('shifts', d)))],
     (x.shifts || x.rest) && ['ما تأخر أو لم يُنفذ', 20, 'tx', d => lines([names('متأخرة', of('shifts', d).filter(late)), names('لم تُنفذ', [...of('shifts', d), ...of('rest', d)].filter(un))])],
     x.lectures && ['المحاضرات والداخليات', 16, 'tx', d => lines(of('lectures', d).map(r => r.data.title))],
@@ -174,32 +174,32 @@ function weekPaper(w, x) {
   const lv = on('levels'), mx = on('matrix');
   const levels = ruled([['الجانب', 17, 'nm'], ...(mx ? w.daily.map(d => [dayName(d.date), 9, 'v']) : []), ...(lv ? [['الأسبوع', 9, 'v'], ['التقدير', 13, ''], ['عن السابق', 10, 'v']] : [])], w.rows.filter(r => r.value != null).map(r => { const v = r.value; return [r.label, ...(mx ? w.daily.map(d => [d.values[r.key], levelTone(d.values[r.key])]) : []), ...(lv ? [v, [grade(v)[1], levelTone(v)], r.prev == null ? '' : v === r.prev ? 'مثله' : `${v > r.prev ? '▲' : '▼'} ${Math.abs(v - r.prev)}`] : [])]; }));
   const unseen = w.rows.filter(r => r.value == null).map(r => r.label);
-  const chart = h('div', { class: 'pr-g' }, w.weeks.map((d, i) => h('div', { class: i === w.weeks.length - 1 ? 'cur' : '' }, h('span', {}, w.overall[i] != null && [h('b', {}, arabic(w.overall[i])), h('i', { style: { height: w.overall[i] * .8 + '%' } })]), h('small', {}, arabic(shortDate(d))))));
+  const chart = h('div', { class: 'pr-g' }, w.weeks.map((d, i) => h('div', { class: i === w.weeks.length - 1 ? 'cur' : '' }, h('span', {}, w.overall[i] != null && [h('b', {}, digits(w.overall[i])), h('i', { style: { height: w.overall[i] * .8 + '%' } })]), h('small', {}, digits(shortDate(d))))));
   const comps = x.breaks ? weekCompanies(x) : [], byCompany = comps.map(c => [c.c, c.size, c.count, c.who, c.days, c.inj]), low = w.rows.filter(r => r.value != null && r.value < 70).sort((a, b) => a.value - b.value);
   return paper(banner(`${pages.week.label}${name ? `: ${name}` : ''}`, weekSpan(w)), weekTiles(w, x),
     sh.length > 0 && part('تنفيذ النوبات في كل يوم', stacked(weekScores(w, x)), legend(scoreOf(sh))),
-    sheets(part('سير الأسبوع', ruled(days, w.daily.map(d => days.map(c => c[3](d.date)))), x.shifts && total(sh) != null && h('p', { class: 'pr-k' }, 'الزمن المنقضي مجموع مدد النوبات التي سُجلت بدايتها وانتهاؤها.')),
+    sheets(part('سير الأسبوع', ruled(days, w.daily.map(d => days.map(c => c[3](d.date)))), x.shifts && total(sh) != null && h('p', { class: 'pr-k' }, `الزمن المنقضي مجموع مدد النوبات التي سُجلت بدايتها وانتهاؤها.${sh.some(r => overnight(r.data)) ? ' لا يشمل النوبة الممتدة إلى اليوم التالي، مثل نوبة النوم.' : ''}`)),
       ['سير الأسبوع', ['اليوم', 'التاريخ', 'المؤشر العام', ...days.slice(1).map(c => c[0] === 'الزمن المنقضي' ? 'الزمن المنقضي (دقيقة)' : c[0])], w.daily.map(d => [dayName(d.date), d.date, toned(d.overall), ...days.slice(1).map(c => c[0] === 'الزمن المنقضي' ? total(of('shifts', d.date)) : c[3](d.date))])],
       x.shifts && ['نوبات الأسبوع', ['التاريخ', ...SHIFT_HEAD], sh.map(r => [r.date, r.data.type, ...shiftRow(r)])],
       x.lectures && ['المحاضرات', ['التاريخ', 'العنوان', 'النوع', 'ألقاها', 'الأثر', 'قبل %', 'بعد %'], x.lectures.map(({ date, data: l }) => [date, l.title, l.kind, l.lecturer, RATES[l.impact - 1], l.before, l.after])]),
-    (lv || mx) && sheets(part('مستوى كل جانب من ١٠٠', levels, h('p', { class: 'pr-k' }, arabic(`${LEVELS}${unseen.length ? ` لم يُسجل: ${unseen.join('، ')}.` : ''}`))),
+    (lv || mx) && sheets(part('مستوى كل جانب من 100', levels, h('p', { class: 'pr-k' }, digits(`${LEVELS}${unseen.length ? ` لم يُسجل: ${unseen.join('، ')}.` : ''}`))),
       lv && ['مستوى الجوانب', ['الجانب', 'من 100', 'التقدير', 'الأسبوع السابق', 'مبني على', 'أبرز سبب للنقص'], w.rows.map(r => [r.label, toned(r.value), r.value == null ? '' : grade(r.value)[1], r.prev, r.parts.map(p => `${p.label} ${p.value}`).join('، '), r.why?.[0] ? `${dayName(r.why[0].date)}، ${r.why[0].name}: ${r.why[0].reasons.join('، ')}` : ''])],
       mx && ['خريطة الأسبوع', ['الجانب', ...w.daily.map(d => dayName(d.date))], w.rows.map(r => [r.label, ...w.daily.map(d => toned(d.values[r.key]))])]),
-    on('trend') && sheets(part('المؤشر العام في آخر ٨ أسابيع', chart), ['آخر 8 أسابيع', ['بداية الأسبوع', 'المؤشر العام', 'استراحات جديدة'], w.weeks.map((d, i) => [d, toned(w.overall[i]), w.breaks.trend[i]])]),
-    comps.length > 0 && sheets(part('السرايا', ruled([['السرية', 20, 'nm'], ['القوة', 9, 'v'], ['لم يأخذوا استراحة', 30, 'tx'], ['استراحات جديدة', 14, 'v'], ['أيام الاستراحات', 13, 'v'], ['أكثر إصابة', 18, '']], comps.map(c => [c.c, c.size, bar(c.fit, `${c.fit}٪`, 'good'), c.count, c.days, c.inj]))), ['السرايا', ['السرية', 'القوة', 'استراحات جديدة', 'طلاب أخذوا استراحة', 'مجموع أيام الاستراحات', 'أكثر إصابة'], byCompany]),
+    on('trend') && sheets(part('المؤشر العام في آخر 8 أسابيع', chart), ['آخر 8 أسابيع', ['بداية الأسبوع', 'المؤشر العام', 'استراحات جديدة'], w.weeks.map((d, i) => [d, toned(w.overall[i]), w.breaks.trend[i]])]),
+    comps.length > 0 && sheets(part('السرايا', ruled([['السرية', 20, 'nm'], ['القوة', 9, 'v'], ['لم يأخذوا استراحة', 30, 'tx'], ['استراحات جديدة', 14, 'v'], ['أيام الاستراحات', 13, 'v'], ['أكثر إصابة', 18, '']], comps.map(c => [c.c, c.size, bar(c.fit, `${c.fit}%`, 'good'), c.count, c.days, c.inj]))), ['السرايا', ['السرية', 'القوة', 'استراحات جديدة', 'طلاب أخذوا استراحة', 'مجموع أيام الاستراحات', 'أكثر إصابة'], byCompany]),
     on('breaks') && sheets(part('الاستراحات والإصابات', h('div', { class: 'pr-2' }, panel('إصابات هذا الأسبوع', tally(brk, r => r.data.injury), 'لم تُسجل استراحات جديدة.'), on('causes') && w.breaks.causes.length > 0 && panel('الأسباب المسجلة', w.breaks.causes),
-      x.stats.top.length > 0 && panel('الأكثر استراحات في آخر ٨ أسابيع', x.stats.top.slice().sort((a, b) => b.count - a.count).slice(0, 5).map(t => [`${t.number ?? ''} ${t.name}`.trim(), t.count])))),
+      x.stats.top.length > 0 && panel('الأكثر استراحات في آخر 8 أسابيع', x.stats.top.slice().sort((a, b) => b.count - a.count).slice(0, 5).map(t => [`${t.number ?? ''} ${t.name}`.trim(), t.count])))),
       x.breaks && ['استراحات الأسبوع', ['التاريخ', 'الرقم', 'الاسم', 'السرية', 'الفصيل', 'الإصابة أو الحالة', 'السبب المرجح', 'الأيام'], brk.map(({ date, data: b, student: s }) => [date, String(s.number), s.name, s.company, s.platoon, b.injury, b.cause, b.days])],
       ['الأكثر استراحات', ['الرقم', 'الاسم', 'استراحات آخر 8 أسابيع', 'مجموع الأيام'], x.stats.top.slice().sort((a, b) => b.count - a.count).map(t => [String(t.number), t.name, t.count, t.days])]),
-    low.length > 0 && part('جوانب تحتاج متابعة', ruled([['الجانب', 20, 'nm'], ['من ١٠٠', 10, 'v'], ['أبرز سبب للنقص', 70, 'tx']], low.map(r => { const y = r.why?.[0]; return [r.label, [r.value, levelTone(r.value)], y && `${dayName(y.date)}، ${y.name}: ${y.reasons.join('، ')}`]; }))),
-    noteBox(key, on('summary') && h('p', {}, h('b', {}, 'الخلاصة: '), h('span', {}, arabic(weekText(w))))));
+    low.length > 0 && part('جوانب تحتاج متابعة', ruled([['الجانب', 20, 'nm'], ['من 100', 10, 'v'], ['أبرز سبب للنقص', 70, 'tx']], low.map(r => { const y = r.why?.[0]; return [r.label, [r.value, levelTone(r.value)], y && `${dayName(y.date)}، ${y.name}: ${y.reasons.join('، ')}`]; }))),
+    noteBox(key, on('summary') && h('p', {}, h('b', {}, 'الخلاصة: '), h('span', {}, digits(weekText(w))))));
 }
 
 /* ---------- التقرير اليومي وتقرير النوبات اليومي. الأول يزيد مستوى كل جانب ---------- */
 /* أرقام اليوم، وتُقارن بأمس إن سُجلت فيه نوبات */
 function dayFigures(d) {
   const n = scoreOf(d.records.filter(r => r.section === 'shifts')), all = n[0] + n[1] + n[2], away = awayOf(d.on_break), rest = away.rest.length, ready = Math.max(0, d.strength - away.all.length - d.partial), ix = d.indexes.filter(i => i.value != null);
-  const spent = d.records.filter(r => r.section === 'shifts').map(r => took(r.data)).filter(v => v != null);
+  const spent = d.records.filter(r => r.section === 'shifts' && !overnight(r.data)).map(r => took(r.data)).filter(v => v != null);
   return { n, all, rest, hospital: away.hospital.length, ready, run: pct(all - n[2], all), time: pct(n[0], all), fit: pct(ready, d.strength), mean: spent.length ? Math.round(spent.reduce((a, v) => a + v, 0) / spent.length) : null, level: ix.length ? Math.round(ix.reduce((a, i) => a + i.value, 0) / ix.length) : null };
 }
 const dayBefore = date => api('GET', 'day?date=' + addDays(date, -1)).catch(() => null);
@@ -218,14 +218,14 @@ function dayCompanies(d) {
   return C.list.map(([k, label]) => { const size = C.counts[k] ?? 0, who = away.filter(a => a[0] === k).map(a => a[1]), hospital = who.filter(b => b.hospital).length; return { k, label, size, who, hospital, rest: who.length - hospital, fit: pct(size - who.length, size) }; }).filter(c => c.size);
 }
 const dayDone = d => { const secs = App.schema.sections; return ['lectures', 'sports', 'meals', 'rest', 'open'].filter(k => secs[k]).map(k => [secs[k], d.records.filter(r => r.section === k)]).filter(([, rs]) => rs.length); };
-const dayNote = rows => `وقت التنفيذ متوسط البداية والانتهاء.${rows.some(x => x.r?.data.actual && !x.r.data.ended) ? ' النوبة التي لم يُسجل انتهاؤها يُكتب وقت بدايتها ويبقى زمنها فارغًا.' : ''} التأخر حتى ${count(App.brand.late, W.min)} يُعد في الوقت.`;
+const dayNote = rows => `وقت التنفيذ متوسط البداية والانتهاء.${rows.some(x => x.r?.data.actual && !x.r.data.ended) ? ' النوبة التي لم يُسجل انتهاؤها يُكتب وقت بدايتها ويبقى زمنها فارغًا.' : ''} ${rows.some(x => overnight(x.r?.data)) ? 'النوبة الممتدة إلى اليوم التالي، مثل نوبة النوم، يُكتب وقت بدايتها ولا تدخل في متوسط زمن النوبة. ' : ''}التأخر حتى ${count(App.brand.late, W.min)} يُعد في الوقت.`;
 function dayPaper(d, items, before, full) {
-  const key = 'd' + d.date, max = Math.max(1, ...items.map(x => took(x.r?.data) || 0)), comps = dayCompanies(d), away = awayOf(d.on_break), did = dayDone(d), ix = d.indexes.filter(i => i.value != null), unseen = d.indexes.filter(i => i.value == null).map(i => i.label);
-  const line = x => { const t = x.r?.data || {}, m = took(t); return [x.name, clock(doneTime(t)), m == null ? '' : bar(m / max * 100, span(m), shiftState(x.r)[0]), shiftSays(x.r), [t.contents, t.notes].filter(Boolean).join('\n')]; };
+  const key = 'd' + d.date, max = Math.max(1, ...items.map(x => overnight(x.r?.data) ? 0 : took(x.r?.data) || 0)), comps = dayCompanies(d), away = awayOf(d.on_break), did = dayDone(d), ix = d.indexes.filter(i => i.value != null), unseen = d.indexes.filter(i => i.value == null).map(i => i.label);
+  const line = x => { const t = x.r?.data || {}, m = took(t); return [x.name, clock(doneTime(t)), m == null ? '' : bar(overnight(t) ? 0 : m / max * 100, span(m), shiftState(x.r)[0]), shiftSays(x.r), [t.contents, t.notes].filter(Boolean).join('\n')]; };
   const page = paper(banner(full || App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`), dayTiles(d, before, items, full),
-    sheets(part('النوبات والزمن المنقضي', ruled([['النوبة', 17, 'nm'], ['وقت التنفيذ', 10, 'v'], ['الزمن المنقضي', 25, 'tx'], ['الحالة', 14, 'st'], ['ملاحظات', 34, 'tx note']], items.map(line)), h('p', { class: 'pr-k' }, arabic(dayNote(items)))), ['النوبات', SHIFT_HEAD, items.map(x => [x.name, ...shiftRow(x.r)])]),
-    pair(comps.length > 0 && sheets(part('الجاهزية حسب السرية', ruled([['السرية', 28, 'nm'], ['طلاب الاستراحات', 22, 'v'], ['المستشفى', 16, 'v'], ['الجاهزون', 34, 'tx']], comps.map(c => [c.label, `${c.rest} من ${c.size}`, String(c.hospital), bar(c.fit, `${c.fit}٪`, 'good')])), d.partial > 0 && h('p', { class: 'pr-k' }, arabic(`لا يشمل من هم في تدريب جزئي، وعددهم ${d.partial}.`))), ['السرايا', ['السرية', 'القوة', 'طلاب الاستراحات', 'المستشفى', 'النسبة %'], comps.map(c => [c.label, c.size, c.rest, c.hospital, c.fit])]),
-      full && ix.length > 0 && sheets(part('مستوى كل جانب من ١٠٠', ruled([['الجانب', 34, 'nm'], ['المستوى', 42, 'tx'], ['التقدير', 24, '']], ix.map(i => [i.label, bar(i.value, String(i.value), barTone(i.value)), grade(i.value)[1]])), unseen.length > 0 && h('p', { class: 'pr-k' }, `لم يُسجل: ${unseen.join('، ')}.`)), ['مستوى الجوانب', ['الجانب', 'من 100', 'التقدير'], d.indexes.map(i => [i.label, toned(i.value), i.value == null ? 'لم يُسجل' : grade(i.value)[1]])])),
+    sheets(part('النوبات والزمن المنقضي', ruled([['النوبة', 17, 'nm'], ['وقت التنفيذ', 10, 'v'], ['الزمن المنقضي', 25, 'tx'], ['الحالة', 14, 'st'], ['ملاحظات', 34, 'tx note']], items.map(line)), h('p', { class: 'pr-k' }, digits(dayNote(items)))), ['النوبات', SHIFT_HEAD, items.map(x => [x.name, ...shiftRow(x.r)])]),
+    pair(comps.length > 0 && sheets(part('الجاهزية حسب السرية', ruled([['السرية', 26, 'nm'], ['طلاب الاستراحات', 22, 'v'], ['المستشفى', 21, 'v'], ['الجاهزون', 31, 'tx']], comps.map(c => [c.label, `${c.rest} من ${c.size}`, String(c.hospital), bar(c.fit, `${c.fit}%`, 'good')])), d.partial > 0 && h('p', { class: 'pr-k' }, digits(`لا يشمل من هم في تدريب جزئي، وعددهم ${d.partial}.`))), ['السرايا', ['السرية', 'القوة', 'طلاب الاستراحات', 'المستشفى', 'النسبة %'], comps.map(c => [c.label, c.size, c.rest, c.hospital, c.fit])]),
+      full && ix.length > 0 && sheets(part('مستوى كل جانب من 100', ruled([['الجانب', 34, 'nm'], ['المستوى', 42, 'tx'], ['التقدير', 24, '']], ix.map(i => [i.label, bar(i.value, String(i.value), barTone(i.value)), grade(i.value)[1]])), unseen.length > 0 && h('p', { class: 'pr-k' }, `لم يُسجل: ${unseen.join('، ')}.`)), ['مستوى الجوانب', ['الجانب', 'من 100', 'التقدير'], d.indexes.map(i => [i.label, toned(i.value), i.value == null ? 'لم يُسجل' : grade(i.value)[1]])])),
     did.length > 0 && sheets(part('ما نُفذ اليوم', ruled([['القسم', 20, 'nm'], ['التفاصيل', 80, 'tx']], did.map(([s, rs]) => [s.label, describe(s.key, rs)]))), ['ما نُفذ اليوم', ['القسم', 'التفاصيل'], did.map(([s, rs]) => [s.label, describe(s.key, rs)])]),
     [['طلاب الاستراحات', away.rest, 'until'], ['المستشفى', away.hospital, 'hospital']].map(([title, list, end]) => list.length > 0 && sheets(part(title, ruled([['الطالب', 40, 'nm'], ['الحالة', 40, 'tx'], ['حتى', 20, '']], list.map(b => [whoIs(b), b.injury, shortDate(b[end])]))), [title, ['الرقم', 'الاسم', 'الفصيل', 'الحالة', 'حتى'], list.map(b => [String(b.number ?? ''), b.name, b.platoon, b.injury, b[end]])])),
     noteBox(key));
@@ -240,27 +240,27 @@ const board = (head, tls, ...body) => h('div', { class: 'rp noprint' }, head, tl
 const dayTabs = (date, go) => h('div', { class: 'dt' }, Array.from({ length: 7 }, (_, i) => addDays(date, i - asDate(date).getDay())).map(x => h('button', { type: 'button', 'aria-pressed': x === date, disabled: x > today(), onclick: () => x !== date && go(x) }, dayName(x), h('small', {}, hijriDay(x)))));
 const awayText = b => `${b.injury}، ${b.hospital ? `في المستشفى حتى ${shortDate(b.hospital)}` : `حتى ${shortDate(b.until)}`}`;
 function dayBoard(d, items, before, full, go) {
-  const f = dayFigures(d), max = Math.max(1, ...items.map(x => took(x.r?.data) || 0)), comps = dayCompanies(d), did = dayDone(d), un = items.length - f.all;
+  const f = dayFigures(d), max = Math.max(1, ...items.map(x => overnight(x.r?.data) ? 0 : took(x.r?.data) || 0)), comps = dayCompanies(d), did = dayDone(d), un = items.length - f.all;
   const rows = items.map(x => {
-    const t = x.r?.data || {}, tone = shiftState(x.r)[0] || 'wait', m = took(t), more = [t.contents && ['مكونات النوبة', t.contents], t.notes && ['ملاحظات', t.notes]].filter(Boolean), info = h('div', { class: 'mo', hidden: tone === 'good' || !more.length }, more.map(([l, v]) => h('p', {}, h('b', {}, l + ': '), v)));
+    const t = x.r?.data || {}, tone = shiftState(x.r)[0] || 'wait', m = took(t), more = [t.contents && ['مكونات النوبة', t.contents], t.notes && ['ملاحظات', t.notes]].filter(Boolean), info = h('div', { class: 'mo', hidden: tone === 'good' || !more.length }, more.map(([l, v]) => h('p', {}, h('b', {}, l + ': '), digits(v))));
     const b = h(more.length ? 'button' : 'div', { class: 'sh', ...(more.length ? { type: 'button', 'aria-expanded': !info.hidden, onclick: () => { info.hidden = !info.hidden; b.setAttribute('aria-expanded', !info.hidden); } } : {}) },
-      h('span', { class: 'nm' }, h('b', {}, x.name), h('small', {}, t.actual ? arabic(t.ended ? `من ${t.actual} إلى ${t.ended}` : `بدأت ${t.actual}`) : ''), more.length > 0 && h('small', { class: 'has' }, 'عرض الملاحظات')), h('time', {}, clock(doneTime(t))), h('span', { class: 'br' }, m > 0 && h('i', { class: tone, style: { width: m / max * 70 + '%' } }), h('span', {}, arabic(span(m)))), h('b', { class: 'tg ' + tone }, arabic(shiftSays(x.r)[0])));
+      h('span', { class: 'nm' }, h('b', {}, x.name), h('small', {}, t.actual ? digits(t.ended ? `من ${t.actual} إلى ${t.ended}` : `بدأت ${t.actual}`) : ''), more.length > 0 && h('small', { class: 'has' }, 'عرض الملاحظات')), h('time', {}, clock(doneTime(t))), h('span', { class: 'br' }, m > 0 && !overnight(t) && h('i', { class: tone, style: { width: m / max * 70 + '%' } }), h('span', {}, digits(span(m)))), h('b', { class: 'tg ' + tone }, digits(shiftSays(x.r)[0])));
     return { tone, el: h('div', {}, b, info) };
   });
   const none = h('p', { class: 'soft', hidden: true }, 'لا نوبات بهذه الحالة في هذا اليوم.');
-  const chips = h('div', { class: 'cp' }, [['', 'الكل', items.length], ...SCORE.map(([k, l], i) => [k, l, f.n[i]]), un > 0 && ['wait', 'لم تُسجل', un]].filter(Boolean).map(([k, l, n]) => h('button', { type: 'button', class: k || 'all', 'aria-pressed': !k, onclick: e => { for (const c of chips.children) c.setAttribute('aria-pressed', c === e.currentTarget); let any = 0; for (const r of rows) { r.el.hidden = Boolean(k) && r.tone !== k; any += !r.el.hidden; } none.hidden = any > 0; } }, `${l} ${arabic(n)}`)));
-  const force = comps.map(c => h('details', { class: 'fc', open: c.who.length > 0 && c.who.length < 6 }, h('summary', {}, h('span', { class: 'ln' }, h('b', {}, c.label), h('strong', {}, arabic(c.fit + '٪'))), h('span', { class: 'mt' }, h('i', { style: { width: c.fit + '%' } })), h('span', { class: 'ln' }, h('span', {}, arabic(`القوة ${c.size}`)), h('span', {}, arabic(`طلاب الاستراحات ${c.rest}، المستشفى ${c.hospital}`)))), h('ul', {}, c.who.length ? c.who.map(b => h('li', {}, h('b', {}, arabic(whoIs(b))), h('span', {}, arabic(awayText(b))))) : h('li', { class: 'soft' }, 'لا أحد في استراحة.'))));
-  const plain = !comps.length && d.on_break.length > 0 && h('ul', { class: 'fc' }, d.on_break.map(b => h('li', {}, h('b', {}, arabic(whoIs(b))), h('span', {}, arabic(awayText(b))))));
-  const levels = full && h('div', {}, h('h2', {}, 'مستوى كل جانب من ١٠٠'), d.indexes.map(i => h('div', { class: 'as' }, h('b', {}, i.label), h('u', {}, i.value > 0 && h('i', { class: barTone(i.value), style: { width: i.value + '%' } })), h('b', {}, i.value == null ? '' : arabic(i.value)))), d.indexes.some(i => i.value == null) && h('p', { class: 'soft' }, 'الجانب الفارغ لم يُسجل في هذا اليوم.'));
-  const people = (force.length > 0 || plain) && h('div', {}, h('h2', {}, 'الجاهزية وطلاب الاستراحات والمستشفى'), force, plain, d.partial > 0 && h('p', { class: 'soft' }, arabic(`في تدريب جزئي: ${d.partial}`)));
+  const chips = h('div', { class: 'cp' }, [['', 'الكل', items.length], ...SCORE.map(([k, l], i) => [k, l, f.n[i]]), un > 0 && ['wait', 'لم تُسجل', un]].filter(Boolean).map(([k, l, n]) => h('button', { type: 'button', class: k || 'all', 'aria-pressed': !k, onclick: e => { for (const c of chips.children) c.setAttribute('aria-pressed', c === e.currentTarget); let any = 0; for (const r of rows) { r.el.hidden = Boolean(k) && r.tone !== k; any += !r.el.hidden; } none.hidden = any > 0; } }, `${l} ${digits(n)}`)));
+  const force = comps.map(c => h('details', { class: 'fc', open: c.who.length > 0 && c.who.length < 6 }, h('summary', {}, h('span', { class: 'ln' }, h('b', {}, c.label), h('strong', {}, digits(c.fit + '%'))), h('span', { class: 'mt' }, h('i', { style: { width: c.fit + '%' } })), h('span', { class: 'ln' }, h('span', {}, digits(`القوة ${c.size}`)), h('span', {}, digits(`طلاب الاستراحات ${c.rest}، المستشفى ${c.hospital}`)))), h('ul', {}, c.who.length ? c.who.map(b => h('li', {}, h('b', {}, digits(whoIs(b))), h('span', {}, digits(awayText(b))))) : h('li', { class: 'soft' }, 'لا أحد في استراحة.'))));
+  const plain = !comps.length && d.on_break.length > 0 && h('ul', { class: 'fc' }, d.on_break.map(b => h('li', {}, h('b', {}, digits(whoIs(b))), h('span', {}, digits(awayText(b))))));
+  const levels = full && h('div', {}, h('h2', {}, 'مستوى كل جانب من 100'), d.indexes.map(i => h('div', { class: 'as' }, h('b', {}, i.label), h('u', {}, i.value > 0 && h('i', { class: barTone(i.value), style: { width: i.value + '%' } })), h('b', {}, i.value == null ? '' : digits(i.value)))), d.indexes.some(i => i.value == null) && h('p', { class: 'soft' }, 'الجانب الفارغ لم يُسجل في هذا اليوم.'));
+  const people = (force.length > 0 || plain) && h('div', {}, h('h2', {}, 'الجاهزية وطلاب الاستراحات والمستشفى'), force, plain, d.partial > 0 && h('p', { class: 'soft' }, digits(`في تدريب جزئي: ${d.partial}`)));
   return board(banner(full || App.schema.pages.daily.label, `${dayName(d.date)} ${hijri(d.date)}`, dayTabs(d.date, go)), dayTiles(d, before, items, full),
-    h('div', { class: 'bx' }, h('div', { class: 'rw' }, h('h2', {}, 'النوبات والزمن المنقضي'), chips), rows.map(r => r.el), none, h('p', { class: 'soft' }, arabic(dayNote(items)))),
+    h('div', { class: 'bx' }, h('div', { class: 'rw' }, h('h2', {}, 'النوبات والزمن المنقضي'), chips), rows.map(r => r.el), none, h('p', { class: 'soft' }, digits(dayNote(items)))),
     (people || levels) && h('div', { class: 'bx tn tw' }, people, levels),
-    did.length > 0 && h('div', { class: 'bx' }, h('h2', {}, 'ما نُفذ اليوم'), did.map(([s, rs]) => h('div', { class: 'dn' }, h('b', {}, icon(s.icon), s.label), h('p', {}, arabic(describe(s.key, rs)))))));
+    did.length > 0 && h('div', { class: 'bx' }, h('h2', {}, 'ما نُفذ اليوم'), did.map(([s, rs]) => h('div', { class: 'dn' }, h('b', {}, icon(s.icon), s.label), h('p', {}, digits(describe(s.key, rs)))))));
 }
 function weekBoard(w, x, open) {
   const comps = x.breaks ? weekCompanies(x) : [], n = scoreOf(x.shifts || []);
-  return board(banner(App.schema.pages.week.label, `${weekSpan(w)}، الأيام المعتمدة ${arabic(w.approved)} من ٧`), weekTiles(w, x, () => whyOverall(w)),
+  return board(banner(App.schema.pages.week.label, `${weekSpan(w)}، الأيام المعتمدة ${digits(w.approved)} من 7`), weekTiles(w, x, () => whyOverall(w)),
     x.shifts?.length > 0 && h('div', { class: 'bx' }, h('div', { class: 'rw' }, h('h2', {}, 'تنفيذ النوبات في كل يوم'), legend(n)), stacked(weekScores(w, x), open), open && h('p', { class: 'soft' }, 'اضغط أي يوم لتفتح تقريره.')),
-    comps.length > 0 && h('div', { class: 'bx tn' }, h('h2', {}, 'السرايا هذا الأسبوع'), h('div', { class: 'cg' }, comps.map(c => h('div', { class: 'fc' }, h('span', { class: 'ln' }, h('b', {}, c.c), h('strong', {}, arabic(c.fit + '٪'))), h('span', { class: 'mt' }, h('i', { style: { width: c.fit + '%' } })), h('span', { class: 'ln' }, h('span', {}, arabic(`طلاب الاستراحات ${c.who} من ${c.size}`)), h('span', {}, arabic(`مجموع الأيام ${c.days}`))))))));
+    comps.length > 0 && h('div', { class: 'bx tn' }, h('h2', {}, 'السرايا هذا الأسبوع'), h('div', { class: 'cg' }, comps.map(c => h('div', { class: 'fc' }, h('span', { class: 'ln' }, h('b', {}, c.c), h('strong', {}, digits(c.fit + '%'))), h('span', { class: 'mt' }, h('i', { style: { width: c.fit + '%' } })), h('span', { class: 'ln' }, h('span', {}, digits(`طلاب الاستراحات ${c.who} من ${c.size}`)), h('span', {}, digits(`مجموع الأيام ${c.days}`))))))));
 }

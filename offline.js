@@ -64,6 +64,10 @@ function Offline(raw, token) {
     if (path.startsWith('record/')) return (await everyRecord()).find(r => String(r.id) === path.slice(7));
     if (path.startsWith('people/')) return await body(path) || student(path.slice(7));
     if (path === 'search') return search(q.get('q'));
+    if (path === 'breakstats') {
+      const x = await allBreaks(q), was = await peek(nameKey(path, q));          // المحفوظ من يوم مضى لا يعد أيام الاستراحة التي مرت بعده
+      return x && (!was || x.at >= was.at || down && was.at < Date.parse(today() + 'T00:00+03:00')) ? reckon(q, x) : was?.body;
+    }
     if (path !== 'day') return body(nameKey(path, q));
     const date = q.get('date'), schema = await body('schema'); if (!schema) return null;
     let day = await body('day/' + date);
@@ -83,6 +87,33 @@ function Offline(raw, token) {
     if (!schema?.students || day.approval || day.date < today()) return day;
     const counts = countCompanies(schema.students);
     return { ...day, strength: Object.values(counts).reduce((a, b) => a + b, 0), companies: { list: COMPANIES, counts } };
+  }
+  /* ---------- إحصائيات الاستراحات تُحسب هنا ----------
+     كل الاستراحات محفوظة في الجهاز، فتُفتح أي فترة دون اتصال، ويدخل فيها ما سُجل هنا ولم يُرفع.
+     الحساب هو breakStats في supabase/functions/api/stats.ts نفسه: أي تعديل هناك يُنقل إلى هنا */
+  const FIRST = '2015-01-01', LAST = () => addDays(today(), 60);          // أوسع مدة يقبلها الخادم
+  async function allBreaks(q) { const x = await peek('records/breaks'), to = q.get('to') < today() ? q.get('to') : today(); return x?.span && q.get('from') >= x.span[0] && to <= x.span[1] && await peek('schema') ? x : null; }
+  function breakStats(list, students, start, end) {
+    const idOf = r => /^q:/.test(r.id) ? Infinity : +r.id, common = xs => { const m = new Map(); for (const x of xs) m.set(x, (m.get(x) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+    const brk = list.filter(r => r.date >= start && r.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : idOf(a) === idOf(b) ? 0 : idOf(a) - idOf(b)), of = new Map(students.map(s => [String(s.id), s])), per = new Map();
+    for (const b of brk) { const k = String(b.data.student_id); per.has(k) ? per.get(k).push(b) : per.set(k, [b]); }
+    const none = 'بدون سرية', size = new Map(common(students.filter(s => s.active).map(s => s.company || none))), until = today() < end ? today() : end;
+    const top = [...per].filter(([, bs]) => bs.length > 1).map(([k, bs]) => {
+      const [injury, same] = common(bs.map(b => b.data.injury))[0], s = of.get(k);
+      return { student_id: bs[0].data.student_id, name: s?.name ?? 'محذوف', number: s?.number ?? '', platoon: [s?.company, s?.platoon].filter(Boolean).join(' '), count: bs.length, days: bs.reduce((n, b) => n + b.data.days, 0),
+        injury, same, cause: common(bs.map(b => b.data.cause))[0][0], last: bs.reduce((m, b) => b.date > m ? b.date : m, '') };
+    }).sort((a, b) => b.same - a.same || b.count - a.count || b.days - a.days);
+    const trend = []; for (let w = weekOf(start); w <= end; w = addDays(w, 7)) { const e = addDays(w, 6); trend.push({ date: w, value: brk.filter(b => b.date >= w && b.date <= e).length }); }
+    const lost = brk.reduce((n, b) => { const e = addDays(b.date, b.data.days - 1), z = e < until ? e : until; return n + Math.max(0, Math.round((Date.parse(z) - Date.parse(b.date)) / 86400000) + 1); }, 0);
+    return { total: brk.length, students: per.size, repeated: top.length, lost, injuries: common(brk.map(b => b.data.injury)), causes: common(brk.map(b => b.data.cause)), top: top.slice(0, 30), trend,
+      companies: students.some(s => s.company) ? common(brk.map(b => of.get(String(b.data.student_id))?.company || none)).map(([name, count]) => ({ name, count, size: size.get(name) || 0 })) : [] };
+  }
+  async function reckon(q, x) { return breakStats(x.body, (await body('schema')).students || [], q.get('from'), q.get('to')); }
+  /* رقم الخادم غير رقم الجهاز: استراحة سُجلت من جهاز آخر، فتُحدَّث الاستراحات المحفوظة */
+  async function mend(q, out) {
+    const x = await allBreaks(q); if (x && JSON.stringify(await reckon(q, x)) === JSON.stringify(out)) return;
+    const path = `records/breaks?from=${FIRST}&to=${LAST()}`, r = await net('/api/' + path, {}, { ms: 20000 });
+    if (r.ok) await learn('records/breaks', new URLSearchParams(path.split('?')[1]), await r.json());
   }
   async function everyRecord() { const out = []; for (const k of await keysOf(k => k.startsWith('records/'))) out.push(...((await body(k)) || [])); return out; }
   /* ملف طالب لم يُفتح مع اتصال: يُجمع مما حُفظ في الصفحات الأخرى */
@@ -113,6 +144,7 @@ function Offline(raw, token) {
   async function ageOf(path, q) {
     if (path === 'version' || path === 'search' || path.startsWith('record/')) return 0;
     const x = await peek(path.startsWith('records/') ? path : nameKey(path, q));
+    if (path === 'breakstats') return Math.max(x?.at || 0, (await allBreaks(q))?.at || 0);
     return !x || x.span && (q.get('from') < x.span[0] || q.get('to') > x.span[1]) ? 0 : x.at;
   }
   const CACHED = /^(state|schema|version|day|week|breakstats|people|people\/[\w:-]+|returns|settings|users|audit|search|records\/\w+|record\/\d+)$/;
@@ -146,6 +178,9 @@ function Offline(raw, token) {
   async function present(path, q, out) {
     const list = mine(ops); if (!list.length || !out) return out;
     for (const o of list) if (o.kind === 'req' && !o.error) out = RULES[o.rule].show?.(path, out, o) || out; else if (o.students && !o.error) out = onStudents(path, out, l => broughtBack(l, o.students)) || out;
+    if (path === 'breakstats' && list.some(o => !o.error && (o.section === 'breaks' && o.kind !== 'file' || o.students || ['student', 'enrol', 'drop'].includes(o.rule)))) {
+      const x = await allBreaks(q), schema = x && await presentSchema(); return x ? breakStats(overlay(x.body, r => r.section === 'breaks', schema), schema.students || [], q.get('from'), q.get('to')) : out;
+    }
     if (path !== 'day' && !path.startsWith('records/')) return out;
     const schema = await presentSchema();
     if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(out, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
@@ -354,6 +389,7 @@ function Offline(raw, token) {
       if (!CACHED.test(p)) return net(path, o).catch(e => { console.warn('offline', e); throw say('هذا الإجراء يحتاج إلى اتصال بالإنترنت. أعد المحاولة حين يعود الاتصال'); });
       const real = p.startsWith('people/q:') ? await studentId(p.slice(7)) : null;
       if (real) return typeof real === 'number' ? call('/api/people/' + real) : reply(await present(p, q, await student(real)) || { error: 'الطالب غير موجود' });
+      if (p === 'breakstats' && down) { const a = q.get('from'), b = q.get('to'), no = a < FIRST || b > LAST() ? 'التاريخ خارج النطاق المسموح' : a > b ? 'تاريخ البداية بعد تاريخ النهاية' : ''; if (no) return reply({ error: no }, 400); }
       reads.add(path);
       const at = await quiet(ageOf(p, q));
       if (at && (down || at > floorOf(p))) {
@@ -368,12 +404,13 @@ function Offline(raw, token) {
           const out = await r.json();
           if (p === 'search' || p.startsWith('record/')) return reply(out);
           await quiet(learn(p, q, out));
+          if (p === 'breakstats') quiet(mend(q, out));
           if (p === 'state' && out.user) signedAs(out);
           return reply(shown[p] = await present(p, q, out));
         }
       }
       const saved = await quiet(recall(p, q));
-      if (!saved) throw say(p === 'state' && token() ? 'لم يتصل هذا الجهاز بالإنترنت منذ 30 يومًا. اتصل مرة ليفتح الموقع من جديد. ما سجلته ولم يُرفع محفوظ في الجهاز' : p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : p === 'week' ? 'لا يوجد اتصال، وهذا الأسبوع لم يُحفظ في الجهاز. المحفوظ هو الأسابيع الخمسة الأخيرة وما فتحته من قبل' : p === 'breakstats' ? 'لا يوجد اتصال، وإحصائيات هذه الفترة لم تُحفظ في الجهاز. أعد الفترة كما كانت، أو غيّرها حين يعود الاتصال'
+      if (!saved) throw say(p === 'state' && token() ? 'لم يتصل هذا الجهاز بالإنترنت منذ 30 يومًا. اتصل مرة ليفتح الموقع من جديد. ما سجلته ولم يُرفع محفوظ في الجهاز' : p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : p === 'week' ? 'لا يوجد اتصال، وهذا الأسبوع لم يُحفظ في الجهاز. المحفوظ هو الأسابيع الخمسة الأخيرة وما فتحته من قبل' : p === 'breakstats' ? 'لا يوجد اتصال، ولم يكتمل حفظ الاستراحات في هذا الجهاز. ابقَ متصلًا دقيقة ثم تعمل هذه الصفحة بدون إنترنت'
         : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
       if (p === 'state') signedAs(saved);
       if (p.startsWith('records/') && App.route === 's/' + p.slice(8)) partial(p, q, await peek(p));
@@ -441,6 +478,7 @@ function Offline(raw, token) {
       const out = await r.json();
       if (p === 'state' && (!out.user || out.user.must_change)) { await wipe(); return boot(); }
       await learn(p, q, out);
+      if (p === 'breakstats') quiet(mend(q, out));
       if (JSON.stringify(await recall(p, q)) === before) return;
       if (p === 'state' || p === 'schema') renewed(true); else if (reads.has(path)) renewed();
     } catch (e) { console.warn('renew', path, e); } finally { asking.delete(path); }
@@ -504,22 +542,21 @@ function Offline(raw, token) {
     if (down || !App.schema || document.hidden || Date.now() - stocked < (fresher > stocked ? 900000 : 3600000)) return;          // أسرع إن تغير شيء في الخادم
     stocked = Date.now();
     const { sections, can } = App.schema, t = today(), list = ['state', 'schema'];
+    if (sections.breaks) list.push(`records/breaks?from=${FIRST}&to=${LAST()}`);          // كلها، فتُحسب إحصائياتها لأي فترة
     if (can.day || can.daily) list.push('day?date=' + t, 'day?date=' + addDays(t, -1));
-    for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -42)}&to=${addDays(t, 6)}`);
-    if (can.week) list.push(...[-7, 0, 7, 14, 21, 28].map(n => 'week?start=' + addDays(t, -n)));          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
-    if (can.week || can.breakstats) list.push(`breakstats?from=${addDays(t, -55)}&to=${t}`);
+    for (const k of Object.keys(sections)) if (k !== 'breaks') list.push(`records/${k}?from=${addDays(t, -42)}&to=${addDays(t, 6)}`);
+    if (can.week) list.push(...[-7, 0, 7, 14, 21, 28].map(n => 'week?start=' + addDays(t, -n)));
     if (can.returns) list.push('returns');
     if (can.students) list.push('people');
     if (can.admin) list.push('settings', 'users', 'audit');
     for (const x of list) {
       if (down) { stocked = 0; return; }
       const url = new URL(x, 'http://x/'), p = url.pathname.slice(1);
-      /* أسبوع مضى وإحصائياته: يكفيهما تحديث كل يوم */
-      const q = url.searchParams, old = (p === 'week' ? addDays(q.get('start'), 7) : p === 'breakstats' && q.get('to')) < t && /^(week|breakstats)$/.test(p), also = w => list.push(`breakstats?from=${w.weeks[0]}&to=${w.end}`);
-      if ((await ageOf(p, q)) > (old ? Date.now() - 86400000 : Math.max(floorOf(p), fresher, Date.now() - 600000))) { if (p === 'week') also(await recall(p, q)); continue; }
+      /* أسبوع مضى: يكفيه تحديث كل يوم */
+      const q = url.searchParams, old = p === 'week' && addDays(q.get('start'), 7) < t;
+      if ((await ageOf(p, q)) > (old ? Date.now() - 86400000 : Math.max(floorOf(p), fresher, Date.now() - 600000))) continue;
       const r = await net('/api/' + x, {}, { ms: 20000 }); if (!r.ok) continue;
       const out = await r.json(); await learn(p, url.searchParams, out);
-      if (p === 'week') also(out);
     }
     await tx(['cache'], 'readwrite', async s => { for (const k of await done(s.getAllKeys())) if ((await done(s.get(k))).at < Date.now() - KEEP) s.delete(k); });
     await tools();
