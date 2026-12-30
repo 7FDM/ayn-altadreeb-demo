@@ -34,11 +34,13 @@ function hbars(rows, o = {}) {
   return h('div', { class: 'hbars' }, rows.map(r => tip(h('div', { class: 'hb' }, h('span', { class: 'lb' }, r.label),
     h('span', { class: 'tr' }, h('i', { class: r.cls || 's1', style: { width: (r.value || 0) / max * 84 + '%' } }), h('b', {}, r.value))), r.tip || `${r.label}: ${r.value}`)));
 }
-function columns(rows) {
+/* فترة طويلة: يُكتب نحو ثمانية تواريخ تحت الرسم فلا تتداخل، والباقي يظهر عند لمس النقطة */
+const sparse = (n, i, label) => n <= 14 ? label : i % Math.ceil(n / 8) ? '' : h('span', { style: { display: 'flex', 'justify-content': 'center', 'white-space': 'nowrap' } }, label);
+function columns(rows, dated) {
   const top = Math.max(1, ...rows.map(r => r.value || 0)), last = rows.length - 1, peak = rows.findIndex(r => r.value === top);
   return h('div', { class: 'cols' }, rows.map((r, i) => tip(h('div', { class: 'col' },
     h('span', { class: 'plot' }, (rows.length <= 5 || i === last || i === peak) && r.value != null && h('b', {}, r.value), h('i', { class: 's1', style: { height: (r.value || 0) / top * 78 + '%' } })),
-    h('span', { class: 'lb' }, r.label)), r.tip || `${r.label}: ${r.value ?? 'لا بيانات'}`)));
+    h('span', { class: 'lb' }, dated ? sparse(rows.length, i, r.label) : r.label)), r.tip || `${r.label}: ${r.value ?? 'لا بيانات'}`)));
 }
 /* خط زمني من اليمين إلى اليسار */
 function line(rows, o = {}) {
@@ -50,7 +52,7 @@ function line(rows, o = {}) {
   return h('div', { class: 'line' }, h('div', { class: 'area' }, (o.grid || []).map(g => h('span', { class: 'gl', style: { top: y(g) + '%' } }, h('small', {}, g))),
     h('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, runs.map(p => [h('path', { d: `${d(p)}L${p.at(-1)[0]} 100L${p[0][0]} 100Z`, class: 'wash' }), h('path', { d: d(p), class: 'ln' })])),
     rows.map((r, i) => r.value != null && tip(h('span', { class: 'pt', style: { left: x(i) + '%', top: y(r.value) + '%' } }, h('i'), i === last && h('b', {}, r.value)), r.tip || `${r.label}: ${r.value}`))),
-  h('div', { class: 'xl' }, rows.map(r => h('span', {}, r.label))));
+  h('div', { class: 'xl' }, rows.map((r, i) => h('span', {}, sparse(rows.length, i, r.label)))));
 }
 /* دائرة مجوفة: الأجزاء من كل. اللون يتبع الخيار نفسه لا ترتيبه */
 function donut(rows, order) {

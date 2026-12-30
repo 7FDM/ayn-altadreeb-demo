@@ -255,7 +255,7 @@ async function breakPage() {
   h('div', { class: 'blocks' }, h('section', {}, h('p', { class: 'lead' }, lead)),
     figure('causes', 'السبب المسجل', 'ما كتبه من سجل الاستراحة', b.total ? [['دائرة', 'chart', donut(b.causes, optionsOf('breaks', 'cause'))], ['أشرطة', 'bars', hb(b.causes, b.total)]] : [], ['السبب', 'العدد'], b.causes),
     figure('injuries', 'الإصابات الأكثر تكرارًا', '', [['أشرطة', 'bars', hb(b.injuries, b.total)], b.total && ['دائرة', 'chart', donut(b.injuries, optionsOf('breaks', 'injury'))]].filter(Boolean), ['الإصابة', 'العدد'], b.injuries),
-    figure('btrend', 'الاستراحات عبر الأسابيع', 'حسب تاريخ بداية الأسبوع', [['خط', 'line', line(tr)], ['أعمدة', 'week', columns(tr)]], ['بداية الأسبوع', 'العدد'], b.total ? tr.map(t => [t.label, t.value]) : []),
+    figure('btrend', 'الاستراحات عبر الأسابيع', 'حسب تاريخ بداية الأسبوع', [['خط', 'line', line(tr)], ['أعمدة', 'week', columns(tr, true)]], ['بداية الأسبوع', 'العدد'], b.total ? tr.map(t => [t.label, t.value]) : []),
     b.companies.length > 0 && unit('comp', 'الاستراحات حسب السرية', b.companies),
     h('section', { class: 'wide' }, h('h2', {}, 'طلاب تكررت استراحاتهم'), b.top.length ? stackTable(['الطالب', 'الاستراحات', 'مجموع الأيام', 'أكثر إصابة', 'السبب الغالب'], b.top.map(t => h('tr', {}, cell('الطالب', studentLink(t.student_id, whoIs(t))), cell('الاستراحات', t.count), cell('مجموع الأيام', t.days), cell('أكثر إصابة', t.same > 1 ? chip('bad', t.same === 2 ? `${t.injury} مرتين` : `${t.injury} ${t.same} مرات`) : t.injury), cell('السبب الغالب', t.cause)))) : h('p', { class: 'empty' }, 'لا يوجد تكرار في هذه الفترة.')))];
 }
