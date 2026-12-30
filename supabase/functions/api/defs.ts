@@ -92,6 +92,7 @@ export const SECTIONS: Record<string, Section> = {
       { key: "injury", label: "الإصابة أو الحالة", type: "select", options: ["شد عضلي", "التواء كاحل", "إصابة ركبة", "ألم أسفل الظهر", "إجهاد عظم الساق", "تقرحات القدم", "إجهاد حراري", "نزلة أو مرض", "أخرى"], custom: true, req: true, list: true },
       { key: "cause", label: "السبب المرجح", type: "select", options: ["ضعف لياقة الطالب", "إجهاد من الجدول الرياضي", "نقص الاحتياج الغذائي", "نقص النوم والراحة", "إصابة سابقة لم تكتمل معالجتها", "حادث عارض", "مرض", "غير محدد"], custom: true, req: true, list: true },
       { key: "days", label: "المدة بالأيام", type: "int", min: 1, max: 120, req: true, list: true },
+      { key: "hospital", label: "أيام المستشفى", type: "int", min: 1, max: 120, list: true, help: "لمن دخل المستشفى. تُحسب من تاريخ الاستراحة، وتكون ضمن مدتها" },
       { key: "issued_by", label: "الجهة المانحة", type: "text", help: "مثال: العيادة" },
       { key: "plan", label: "خطة العودة للتدريب", type: "long" },
       { key: "notes", label: "ملاحظات", type: "long" },

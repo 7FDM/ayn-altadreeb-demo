@@ -70,7 +70,7 @@ function Offline(raw, token) {
     if (!day) {
       /* يوم لم يُفتح مع اتصال: يُبنى من أقرب يوم محفوظ قبله ومن السجلات المحفوظة */
       const days = (await keysOf(k => k.startsWith('day/'))).sort(), last = days.filter(k => k.slice(4) <= date).at(-1) || days[0], was = last && await body(last);
-      day = { ...was, partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, on_break: (was?.on_break || []).filter(b => b.until >= date), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
+      day = { ...was, partial: 0, date, approval: null, missing: [], schedule: schema.schedule, strength: was?.strength ?? 0, on_break: (was?.on_break || []).filter(b => b.until >= date).map(b => b.hospital && b.hospital < date ? { ...b, hospital: '' } : b), indexes: (was?.indexes || []).map(i => ({ ...i, value: null })) };
     }
     /* الطلاب المحفوظون أحدث من هذا اليوم المحفوظ: تُحسب القوة منهم */
     if (((await peek('schema'))?.at || 0) > ((await peek('day/' + date))?.at || 0)) day = manned(day, schema);
@@ -150,6 +150,12 @@ function Offline(raw, token) {
     if (path !== 'day') { const s = path.slice(8), a = q.get('from'), b = q.get('to'); return overlay(out, r => r.section === s && r.date >= a && r.date <= b, schema).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0); }
     const records = overlay(out.records, r => r.date === out.date && (!schema || !!schema.sections[r.section]), schema);
     if (list.some(o => ['student', 'enrol', 'drop'].includes(o.rule) && !o.error)) out = manned(out, schema);
+    /* استراحة سُجلت أو عُدلت هنا ولم تُرفع: تدخل في طلاب الاستراحات والمستشفى */
+    const bad = stuck(), touched = new Set(list.filter(o => o.section === 'breaks' && o.kind !== 'file' && !bad.has(o.rid)).map(o => o.rid));
+    if (touched.size && out.on_break) {
+      const end = (r, n) => addDays(r.date, n - 1), now = overlay((await quiet(body('records/breaks'))) || [], r => touched.has(String(r.id)) && r.date <= out.date && end(r, r.data.days) >= out.date, schema);
+      out = { ...out, on_break: [...out.on_break.filter(b => !touched.has(String(b.id))), ...now.map(r => ({ id: r.id, name: r.student.name, number: r.student.number, platoon: r.student.platoon, injury: r.data.injury, cause: r.data.cause, until: end(r, r.data.days), hospital: r.data.hospital && end(r, r.data.hospital) >= out.date ? end(r, r.data.hospital) : '' }))] };
+    }
     return { ...out, records, missing: out.missing.filter(k => !records.some(r => r.section === k)) };
   }
 
@@ -281,6 +287,7 @@ function Offline(raw, token) {
     const day = await present('day', null, { records: [], missing: [], date, approval: null, ...(await body('day/' + date)) });
     if (s !== 'suggestions' && day.approval) return `إيجاز يوم ${date} معتمد ومقفل. اطلب من هيئة السيطرة إلغاء الاعتماد أولًا`;
     if (s === 'rest' && data.done === 'لم تُنفذ' && data.actual_min > 0) return 'كتبت مدة فعلية لراحة لم تُنفذ. صحح أحد الحقلين';
+    if (s === 'breaks' && data.hospital > data.days) return 'أيام المستشفى أكثر من مدة الاستراحة. صحح أحد الرقمين';
     if (s === 'shifts' && data.done === 'لم تُنفذ' && (data.actual || data.ended)) return 'كتبت وقتًا لنوبة لم تُنفذ. احذف الوقت أو صحح التنفيذ';
     if (s === 'shifts' && data.done !== 'لم تُنفذ' && !data.actual) return `اكتب وقت بداية نوبة «${data.type}»، أو اختر أنها لم تُنفذ`;
     if (s === 'shifts' && data.ended && lasted(data) > 720) return 'وقت الانتهاء قبل وقت البداية. صحح أحد الوقتين';
