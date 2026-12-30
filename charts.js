@@ -31,9 +31,11 @@ function figure(id, title, note, views, head, rows, o = {}) {
 
 function hbars(rows, o = {}) {
   const max = o.max || Math.max(1, ...rows.map(r => r.value || 0));
-  return h('div', { class: 'hbars' }, rows.map(r => tip(h('div', { class: 'hb' }, h('span', { class: 'lb' }, r.label),
+  return h('div', { class: 'hbars' }, rows.map(r => tip(h('div', { class: 'hb' }, h('span', { class: 'lb' }, sparse(rows.length, i, r.label)),
     h('span', { class: 'tr' }, h('i', { class: r.cls || 's1', style: { width: (r.value || 0) / max * 84 + '%' } }), h('b', {}, r.value))), r.tip || `${r.label}: ${r.value}`)));
 }
+/* فترة طويلة: يُكتب نحو ثمانية تواريخ تحت الرسم فلا تتداخل، والباقي يظهر عند لمس النقطة */
+const sparse = (n, i, label) => n <= 14 ? label : i % Math.ceil(n / 8) ? '' : h('span', { style: { display: 'flex', justifyContent: 'center', whiteSpace: 'nowrap' } }, label);
 function columns(rows) {
   const top = Math.max(1, ...rows.map(r => r.value || 0)), last = rows.length - 1, peak = rows.findIndex(r => r.value === top);
   return h('div', { class: 'cols' }, rows.map((r, i) => tip(h('div', { class: 'col' },
@@ -50,7 +52,7 @@ function line(rows, o = {}) {
   return h('div', { class: 'line' }, h('div', { class: 'area' }, (o.grid || []).map(g => h('span', { class: 'gl', style: { top: y(g) + '%' } }, h('small', {}, g))),
     h('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, runs.map(p => [h('path', { d: `${d(p)}L${p.at(-1)[0]} 100L${p[0][0]} 100Z`, class: 'wash' }), h('path', { d: d(p), class: 'ln' })])),
     rows.map((r, i) => r.value != null && tip(h('span', { class: 'pt', style: { left: x(i) + '%', top: y(r.value) + '%' } }, h('i'), i === last && h('b', {}, r.value)), r.tip || `${r.label}: ${r.value}`))),
-  h('div', { class: 'xl' }, rows.map(r => h('span', {}, r.label))));
+  h('div', { class: 'xl' }, rows.map((r, i) => h('span', {}, sparse(rows.length, i, r.label)))));
 }
 /* دائرة مجوفة: الأجزاء من كل. اللون يتبع الخيار نفسه لا ترتيبه */
 function donut(rows, order) {
