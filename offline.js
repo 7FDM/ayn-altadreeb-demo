@@ -327,7 +327,8 @@ function Offline(raw, token) {
     const method = o.method || 'GET', url = new URL(path.slice(5), 'http://x/'), p = url.pathname.slice(1), q = url.searchParams;
     if (method === 'GET') {
       if (/^files\/\d+$/.test(p)) return attachment(p, path);
-      if (!CACHED.test(p)) return net(path, o);
+      if (p.startsWith('export/')) return net(path, o).catch(() => csv(p.slice(7), q));
+      if (!CACHED.test(p)) return net(path, o).catch(e => { console.warn('offline', e); throw say('هذا الإجراء يحتاج إلى اتصال بالإنترنت. أعد المحاولة حين يعود الاتصال'); });
       const real = p.startsWith('people/q:') ? await studentId(p.slice(7)) : null;
       if (real) return typeof real === 'number' ? call('/api/people/' + real) : reply(await present(p, q, await student(real)) || { error: 'الطالب غير موجود' });
       reads.add(path);
@@ -349,8 +350,10 @@ function Offline(raw, token) {
         }
       }
       const saved = await quiet(recall(p, q));
-      if (!saved) throw say(p === 'state' && token() ? 'لم يتصل هذا الجهاز بالإنترنت منذ 30 يومًا. اتصل مرة ليفتح الموقع من جديد. ما سجلته ولم يُرفع محفوظ في الجهاز' : p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
+      if (!saved) throw say(p === 'state' && token() ? 'لم يتصل هذا الجهاز بالإنترنت منذ 30 يومًا. اتصل مرة ليفتح الموقع من جديد. ما سجلته ولم يُرفع محفوظ في الجهاز' : p === 'state' ? 'لا يوجد اتصال بالإنترنت. أول دخول من هذا الجهاز يحتاج إلى اتصال' : p === 'week' ? 'لا يوجد اتصال، وهذا الأسبوع لم يُحفظ في الجهاز. المحفوظ هو الأسابيع الخمسة الأخيرة وما فتحته من قبل' : p === 'breakstats' ? 'لا يوجد اتصال، وإحصائيات هذه الفترة لم تُحفظ في الجهاز. أعد الفترة كما كانت، أو غيّرها حين يعود الاتصال'
+        : 'لا يوجد اتصال، وهذه الصفحة لم تُحفظ في الجهاز. افتحها حين يعود الاتصال');
       if (p === 'state') signedAs(saved);
+      if (p.startsWith('records/') && App.route === 's/' + p.slice(8)) partial(p, q, await peek(p));
       return reply(shown[p] = await present(p, q, saved));
     }
 
@@ -380,6 +383,19 @@ function Offline(raw, token) {
       try { const r = await net(...requestOf(op), op.kind === 'file' ? {} : { ms: 15000 }); wrote(op.section); return r; } catch (e) { console.warn('offline', e); }
     } else { const no = await quiet(objection(op)); if (no) return reply({ error: no }, 409); }
     return enqueue(op);
+  }
+  /* تصدير السجلات المحفوظة بترتيب ملف الخادم نفسه */
+  async function csv(section, q) {
+    const p = 'records/' + section, sec = (await presentSchema())?.sections[section], list = await present(p, q, await recall(p, q)); if (!sec) throw say('هذا القسم لم يُحفظ في الجهاز');
+    const safe = v => { const t = String(v ?? ''); return /^[=+\-@\t]/.test(t) ? "'" + t : t; }, line = vs => vs.map(v => /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v).join(',') + '\r\n';
+    partial(p, q, await peek(p));
+    return new Response('\ufeff' + line(['التاريخ', ...sec.fields.map(f => f.label), 'أضافه']) + list.reverse().map(r => line([r.date, ...sec.fields.map(f => safe(f.type === 'student' ? `${r.student?.number || ''} ${r.student?.name || ''}`.trim() : r.data[f.key])), safe(r.author)])).join(''), { headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
+  }
+  /* الفترة المطلوبة أوسع من المحفوظ: يُنبَّه المستخدم مرة، فلا يظن أن الباقي لم يُسجل */
+  const told = new Set();
+  function partial(p, q, x) {
+    const key = p + q; if (told.has(key) || x?.span && q.get('from') >= x.span[0]) return;
+    told.add(key); toast(x?.span ? `لا يوجد اتصال، فتظهر السجلات المحفوظة في الجهاز من ${shortDate(x.span[0])} فقط` : 'لا يوجد اتصال، وسجلات هذا القسم لم تُحفظ في الجهاز كاملة', true);
   }
   async function find(rid) { return overlay((await quiet(everyRecord())) || [], r => String(r.id) === rid)[0] || null; }
 
@@ -461,10 +477,10 @@ function Offline(raw, token) {
   async function stock() {
     if (down || !App.schema || document.hidden || Date.now() - stocked < (fresher > stocked ? 900000 : 3600000)) return;          // أسرع إن تغير شيء في الخادم
     stocked = Date.now();
-    const { sections, can } = App.schema, t = today(), week = addDays(t, -7), list = ['state', 'schema'];
+    const { sections, can } = App.schema, t = today(), list = ['state', 'schema'];
     if (can.day || can.daily) list.push('day?date=' + t, 'day?date=' + addDays(t, -1));
-    for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -30)}&to=${addDays(t, 6)}`);
-    if (can.week) list.push('week?start=' + t, 'week?start=' + week);          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
+    for (const k of Object.keys(sections)) list.push(`records/${k}?from=${addDays(t, -42)}&to=${addDays(t, 6)}`);
+    if (can.week) list.push(...[-7, 0, 7, 14, 21, 28].map(n => 'week?start=' + addDays(t, -n)));          // ومعهما إحصائيات الطباعة بعد معرفة أسابيعها
     if (can.week || can.breakstats) list.push(`breakstats?from=${addDays(t, -55)}&to=${t}`);
     for (const k of ['returns', 'alerts']) if (can[k]) list.push(k);
     if (can.students) list.push('people');
@@ -472,12 +488,23 @@ function Offline(raw, token) {
     for (const x of list) {
       if (down) { stocked = 0; return; }
       const url = new URL(x, 'http://x/'), p = url.pathname.slice(1);
-      if ((await ageOf(p, url.searchParams)) > Math.max(floorOf(p), fresher, Date.now() - 600000)) continue;
+      /* أسبوع مضى وإحصائياته: يكفيهما تحديث كل يوم */
+      const q = url.searchParams, old = (p === 'week' ? addDays(q.get('start'), 7) : p === 'breakstats' && q.get('to')) < t && /^(week|breakstats)$/.test(p), also = w => list.push(`breakstats?from=${w.weeks[0]}&to=${w.end}`);
+      if ((await ageOf(p, q)) > (old ? Date.now() - 86400000 : Math.max(floorOf(p), fresher, Date.now() - 600000))) { if (p === 'week') also(await recall(p, q)); continue; }
       const r = await net('/api/' + x, {}, { ms: 20000 }); if (!r.ok) continue;
       const out = await r.json(); await learn(p, url.searchParams, out);
-      if (p === 'week') list.push(`breakstats?from=${out.weeks[0]}&to=${out.end}`);
+      if (p === 'week') also(out);
     }
     await tx(['cache'], 'readwrite', async s => { for (const k of await done(s.getAllKeys())) if ((await done(s.get(k))).at < Date.now() - KEEP) s.delete(k); });
+    await tools();
+  }
+  /* مكتبات حفظ التقرير PDF وقراءة الكشوف تُحمّل عند الحاجة فقط، فتُنزّل مرة هنا لتعمل دون اتصال. يحفظها sw.js */
+  async function tools() {
+    if (!navigator.serviceWorker?.controller) return;
+    const { can } = App.schema, list = [(can.print || can.day || can.week || can.daily) && ['fontkit-1.1.1/fontkit.umd.min.js'], can.roster && ['pdfjs-4.10.38/pdf.min.mjs', 'pdfjs-4.10.38/pdf.worker.min.mjs'],
+      /* قراءة الصور نحو 9 ميجابايت، فلا تُنزّل لمن طلب توفير البيانات */
+      can.roster && !navigator.connection?.saveData && ['tesseract.esm.min.js', 'worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'ara.traineddata.gz', 'eng.traineddata.gz'].map(f => 'tesseract-7.0.0/' + f)].filter(Boolean).flat();
+    for (const f of list) { const url = new URL('vendor/' + f, location.href).href; if (down) return; if (!await caches.match(url)) await (await fetch(url)).arrayBuffer(); }
   }
 
   /* ---------- الرفع ---------- */
